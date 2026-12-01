@@ -288,5 +288,9 @@ export const initDatabase = async () => {
   `)
 
   seedInitialData()
+  runStatement(
+    `UPDATE files SET url = ?, size = ? WHERE url LIKE '%commondatastorage.googleapis.com%ForBiggerBlazes.mp4%'`,
+    ['https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4', 1128375]
+  )
   return db
 }

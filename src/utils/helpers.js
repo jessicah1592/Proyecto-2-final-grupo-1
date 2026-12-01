@@ -64,25 +64,65 @@ export const generateToken = (length = 12) => {
   return result
 }
 
-export const downloadBlob = (content, filename, mimeType = 'application/octet-stream') => {
-  if (typeof content === 'string' && (content.startsWith('http://') || content.startsWith('https://') || content.startsWith('data:'))) {
-    const a = document.createElement('a')
-    a.href = content
-    a.download = filename
-    a.target = '_blank'
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    return
-  }
-  const blob = new Blob([content], { type: mimeType })
-  const url = URL.createObjectURL(blob)
+const triggerAnchorDownload = (href, filename, openInNewTab = false) => {
   const a = document.createElement('a')
-  a.href = url
+  a.href = href
   a.download = filename
+  if (openInNewTab) {
+    a.target = '_blank'
+    a.rel = 'noreferrer'
+  }
   document.body.appendChild(a)
   a.click()
   document.body.removeChild(a)
+}
+
+export const downloadBlob = async (content, filename, mimeType = 'application/octet-stream') => {
+  if (!content) {
+    alert('El archivo no tiene contenido disponible para descargar.')
+    return
+  }
+
+  if (typeof content === 'string' && content.startsWith('data:')) {
+    triggerAnchorDownload(content, filename)
+    return
+  }
+
+  if (typeof content === 'string' && (content.startsWith('http://') || content.startsWith('https://'))) {
+    try {
+      const proxyUrl = `/api/proxy-download?url=${encodeURIComponent(content)}&filename=${encodeURIComponent(filename)}`
+      const proxyRes = await fetch(proxyUrl)
+      if (proxyRes.ok) {
+        const blob = await proxyRes.blob()
+        const objectUrl = URL.createObjectURL(blob)
+        triggerAnchorDownload(objectUrl, filename)
+        URL.revokeObjectURL(objectUrl)
+        return
+      }
+      if (proxyRes.status !== 404) {
+        throw new Error(`No se pudo descargar el archivo (código ${proxyRes.status}).`)
+      }
+      try {
+        const directRes = await fetch(content)
+        if (!directRes.ok) {
+          throw new Error(`No se pudo descargar el archivo (código ${directRes.status}).`)
+        }
+        const blob = await directRes.blob()
+        const objectUrl = URL.createObjectURL(blob)
+        triggerAnchorDownload(objectUrl, filename)
+        URL.revokeObjectURL(objectUrl)
+      } catch (corsErr) {
+        triggerAnchorDownload(content, filename, true)
+      }
+    } catch (error) {
+      alert(error.message || 'Error al descargar el archivo.')
+    }
+    return
+  }
+
+  const blob = new Blob([content], { type: mimeType })
+  const url = URL.createObjectURL(blob)
+  triggerAnchorDownload(url, filename)
   URL.revokeObjectURL(url)
 }
 

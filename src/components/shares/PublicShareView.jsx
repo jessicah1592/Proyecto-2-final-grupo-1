@@ -240,17 +240,13 @@ export const PublicShareView = ({
 
                   {file.type === 'audio' && file.url && (
                     <div className="p-4 text-center">
-                      <audio ref={mediaRef} controls className="w-full">
-                        <source src={file.url} type={file.mimeType} />
-                      </audio>
+                      <audio ref={mediaRef} src={file.url} controls className="w-full" />
                     </div>
                   )}
 
                   {file.type === 'video' && file.url && (
                     <div className="rounded-xl overflow-hidden bg-black mb-4">
-                      <video ref={mediaRef} controls className="w-full max-h-96 object-contain">
-                        <source src={file.url} type={file.mimeType} />
-                      </video>
+                      <video ref={mediaRef} src={file.url} controls className="w-full max-h-96 object-contain" />
                     </div>
                   )}
 

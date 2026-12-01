@@ -16,6 +16,7 @@ import { formatBytes, formatDate, downloadBlob, stopMediaElement } from '../../u
 export const FilePreviewModal = ({ file, isOpen, onClose, onShare }) => {
   const [zoom, setZoom] = useState(1)
   const [rotation, setRotation] = useState(0)
+  const [mediaError, setMediaError] = useState(false)
   const mediaRef = useRef(null)
 
   const handleClose = useCallback(() => {
@@ -26,6 +27,7 @@ export const FilePreviewModal = ({ file, isOpen, onClose, onShare }) => {
   useEffect(() => {
     setZoom(1)
     setRotation(0)
+    setMediaError(false)
     const currentMedia = mediaRef.current
     return () => {
       stopMediaElement(currentMedia)
@@ -118,10 +120,23 @@ export const FilePreviewModal = ({ file, isOpen, onClose, onShare }) => {
           <p className="text-xs text-slate-400 mb-6">{formatBytes(file.size)} • Reproducción directa</p>
 
           <div className="max-w-md mx-auto">
-            <audio key={file.id} ref={mediaRef} controls autoPlay className="w-full outline-none">
-              <source src={file.url} type={file.mimeType || 'audio/mpeg'} />
-              Tu navegador no soporta el reproductor de audio.
-            </audio>
+            {mediaError ? (
+              <p className="text-xs text-rose-600 font-medium bg-rose-50 border border-rose-200 rounded-xl p-3">
+                No se pudo cargar o reproducir este archivo de audio.
+              </p>
+            ) : (
+              <audio
+                key={file.id}
+                ref={mediaRef}
+                src={file.url}
+                controls
+                autoPlay
+                onError={() => setMediaError(true)}
+                className="w-full outline-none"
+              >
+                Tu navegador no soporta el reproductor de audio.
+              </audio>
+            )}
           </div>
         </div>
       )
@@ -130,16 +145,24 @@ export const FilePreviewModal = ({ file, isOpen, onClose, onShare }) => {
     if (file.type === 'video') {
       return (
         <div className="bg-black rounded-2xl overflow-hidden shadow-2xl flex items-center justify-center">
-          <video
-            key={file.id}
-            ref={mediaRef}
-            controls
-            autoPlay
-            className="w-full max-h-[65vh] object-contain outline-none"
-          >
-            <source src={file.url} type={file.mimeType || 'video/mp4'} />
-            Tu navegador no soporta la reproducción de video HTML5.
-          </video>
+          {mediaError ? (
+            <div className="p-10 text-center text-rose-300 text-xs space-y-2">
+              <p className="font-bold text-sm text-white">No se pudo reproducir el video</p>
+              <p>El archivo multimedia no está disponible o el formato no es compatible con el navegador.</p>
+            </div>
+          ) : (
+            <video
+              key={file.id}
+              ref={mediaRef}
+              src={file.url}
+              controls
+              autoPlay
+              onError={() => setMediaError(true)}
+              className="w-full max-h-[65vh] object-contain outline-none"
+            >
+              Tu navegador no soporta la reproducción de video HTML5.
+            </video>
+          )}
         </div>
       )
     }

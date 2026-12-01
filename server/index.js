@@ -427,6 +427,30 @@ app.put('/api/email-config', (req, res) => {
   res.json(req.body)
 })
 
+app.get('/api/proxy-download', async (req, res) => {
+  const { url, filename } = req.query
+  if (!url || typeof url !== 'string' || (!url.startsWith('http://') && !url.startsWith('https://'))) {
+    return res.status(400).json({ error: 'URL inválida para descarga' })
+  }
+
+  try {
+    const upstream = await fetch(url)
+    if (!upstream.ok) {
+      return res.status(upstream.status).json({ error: `El origen devolvió estado ${upstream.status}` })
+    }
+
+    const contentType = upstream.headers.get('content-type') || 'application/octet-stream'
+    const safeName = String(filename || 'archivo').replace(/["\r\n]/g, '')
+    const arrayBuffer = await upstream.arrayBuffer()
+
+    res.setHeader('Content-Type', contentType)
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`)
+    res.send(Buffer.from(arrayBuffer))
+  } catch (error) {
+    res.status(502).json({ error: 'No se pudo descargar el archivo desde el origen remoto.' })
+  }
+})
+
 initDatabase().then(() => {
   app.listen(port, () => {
     console.log(`CloudBox SQLite API corriendo en http://localhost:${port}`)
