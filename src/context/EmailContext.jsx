@@ -1,47 +1,49 @@
 import React, { createContext, useContext, useState, useEffect } from 'react'
-import { generateToken } from '../utils/helpers'
+import { apiRequest } from '../utils/api'
 
 const EmailContext = createContext(null)
 
 export const EmailProvider = ({ children }) => {
-  const [emails, setEmails] = useState(() => {
-    const saved = localStorage.getItem('cloudbox_emails')
-    if (saved) {
-      try {
-        return JSON.parse(saved)
-      } catch (e) {
-        return []
-      }
-    }
-    return [
-      {
-        id: 'welcome-email-1',
-        to: 'jessica@ceutec.edu',
-        from: 'CloudBox Security <seguridad@cloudbox.com>',
-        subject: '¡Cuenta confirmada con éxito en CloudBox!',
-        type: 'NOTIFICATION',
-        body: 'Hola Jessica, tu cuenta ha sido verificada satisfactoriamente. Ya puedes disfrutar de 50 GB de almacenamiento seguro y compartir archivos mediante enlaces protegidos.',
-        token: null,
-        isRead: false,
-        sentAt: '2026-02-15T08:35:00.000Z'
-      }
-    ]
-  })
-
+  const [emails, setEmails] = useState([])
   const [activeEmail, setActiveEmail] = useState(null)
   const [isInboxOpen, setIsInboxOpen] = useState(false)
-  const [emailServiceConfig, setEmailServiceConfig] = useState(() => {
-    const saved = localStorage.getItem('cloudbox_email_config')
-    return saved ? JSON.parse(saved) : { serviceId: '', templateId: '', publicKey: '' }
+  const [emailServiceConfig, setEmailServiceConfigState] = useState({
+    serviceId: '',
+    templateId: '',
+    publicKey: ''
   })
 
   useEffect(() => {
-    localStorage.setItem('cloudbox_emails', JSON.stringify(emails))
-  }, [emails])
+    let isMounted = true
+    const loadEmailData = async () => {
+      try {
+        const [dbEmails, dbConfig] = await Promise.all([
+          apiRequest('/emails'),
+          apiRequest('/email-config')
+        ])
+        if (isMounted) {
+          setEmails(dbEmails)
+          if (dbConfig) setEmailServiceConfigState(dbConfig)
+        }
+      } catch (e) {
+      }
+    }
+    loadEmailData()
+    return () => {
+      isMounted = false
+    }
+  }, [])
 
-  useEffect(() => {
-    localStorage.setItem('cloudbox_email_config', JSON.stringify(emailServiceConfig))
-  }, [emailServiceConfig])
+  const setEmailServiceConfig = async (nextConfig) => {
+    setEmailServiceConfigState(nextConfig)
+    try {
+      await apiRequest('/email-config', {
+        method: 'PUT',
+        body: JSON.stringify(nextConfig)
+      })
+    } catch (e) {
+    }
+  }
 
   const sendEmail = async ({ to, subject, type, body, token, actionUrl }) => {
     const newEmail = {
@@ -58,6 +60,14 @@ export const EmailProvider = ({ children }) => {
     }
 
     setEmails(prev => [newEmail, ...prev])
+
+    try {
+      await apiRequest('/emails', {
+        method: 'POST',
+        body: JSON.stringify(newEmail)
+      })
+    } catch (e) {
+    }
 
     if (emailServiceConfig.serviceId && emailServiceConfig.templateId && emailServiceConfig.publicKey) {
       try {
@@ -84,20 +94,35 @@ export const EmailProvider = ({ children }) => {
     return newEmail
   }
 
-  const markAsRead = (emailId) => {
+  const markAsRead = async (emailId) => {
     setEmails(prev => prev.map(em => em.id === emailId ? { ...em, isRead: true } : em))
+    try {
+      await apiRequest(`/emails/${emailId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isRead: true })
+      })
+    } catch (e) {
+    }
   }
 
-  const deleteEmail = (emailId) => {
+  const deleteEmail = async (emailId) => {
     setEmails(prev => prev.filter(em => em.id !== emailId))
     if (activeEmail?.id === emailId) {
       setActiveEmail(null)
     }
+    try {
+      await apiRequest(`/emails/${emailId}`, { method: 'DELETE' })
+    } catch (e) {
+    }
   }
 
-  const clearAllEmails = () => {
+  const clearAllEmails = async () => {
     setEmails([])
     setActiveEmail(null)
+    try {
+      await apiRequest('/emails', { method: 'DELETE' })
+    } catch (e) {
+    }
   }
 
   const unreadCount = emails.filter(e => !e.isRead).length

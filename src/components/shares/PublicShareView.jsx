@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useRef, useEffect, useCallback } from 'react'
 import {
   Cloud,
   Download,
@@ -17,7 +17,7 @@ import {
   ArrowRight,
   Eye
 } from 'lucide-react'
-import { formatBytes, formatDate, downloadBlob } from '../../utils/helpers'
+import { formatBytes, formatDate, downloadBlob, stopMediaElement } from '../../utils/helpers'
 
 export const PublicShareView = ({
   token,
@@ -39,6 +39,23 @@ export const PublicShareView = ({
   })
   const [passwordError, setPasswordError] = useState('')
   const [previewingFile, setPreviewingFile] = useState(null)
+  const mediaRef = useRef(null)
+
+  const handleClose = useCallback(() => {
+    stopMediaElement(mediaRef.current)
+    onClose()
+  }, [onClose])
+
+  const isFolder = link?.targetType === 'folder'
+  const folder = isFolder ? folders.find(f => f.id === link.targetId) : null
+  const file = !isFolder && link ? files.find(f => f.id === link.targetId) : null
+
+  useEffect(() => {
+    const currentMedia = mediaRef.current
+    return () => {
+      stopMediaElement(currentMedia)
+    }
+  }, [isUnlocked, file?.id])
 
   if (!link) {
     return (
@@ -139,9 +156,6 @@ export const PublicShareView = ({
     )
   }
 
-  const isFolder = link.targetType === 'folder'
-  const folder = isFolder ? folders.find(f => f.id === link.targetId) : null
-  const file = !isFolder ? files.find(f => f.id === link.targetId) : null
   const folderFiles = isFolder ? files.filter(f => f.folderId === folder?.id && !f.isDeleted) : []
   const owner = users.find(u => u.id === link.userId)
 
@@ -166,7 +180,7 @@ export const PublicShareView = ({
           <span className="font-bold text-slate-800">CloudBox Share</span>
         </div>
         <button
-          onClick={onClose}
+          onClick={handleClose}
           className="text-xs text-indigo-600 hover:underline font-semibold"
         >
           Ir al Inicio de CloudBox
@@ -226,7 +240,7 @@ export const PublicShareView = ({
 
                   {file.type === 'audio' && file.url && (
                     <div className="p-4 text-center">
-                      <audio controls className="w-full">
+                      <audio ref={mediaRef} controls className="w-full">
                         <source src={file.url} type={file.mimeType} />
                       </audio>
                     </div>
@@ -234,7 +248,7 @@ export const PublicShareView = ({
 
                   {file.type === 'video' && file.url && (
                     <div className="rounded-xl overflow-hidden bg-black mb-4">
-                      <video controls className="w-full max-h-96 object-contain">
+                      <video ref={mediaRef} controls className="w-full max-h-96 object-contain">
                         <source src={file.url} type={file.mimeType} />
                       </video>
                     </div>

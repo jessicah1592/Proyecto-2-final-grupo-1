@@ -1,46 +1,14 @@
 import React, { createContext, useContext, useState, useEffect } from 'react'
-import { INITIAL_FILES, INITIAL_FOLDERS, INITIAL_DOWNLOAD_LINKS } from '../data/initialData'
-import { generateId, generateToken, getFileType, getFileExtension } from '../utils/helpers'
-import { supabase } from '../lib/supabase'
+import { generateId, generateToken, getFileType } from '../utils/helpers'
+import { apiRequest } from '../utils/api'
 
 const FileContext = createContext(null)
 
 export const FileProvider = ({ children }) => {
-  const [files, setFiles] = useState(() => {
-    const saved = localStorage.getItem('cloudbox_files')
-    if (saved) {
-      try {
-        return JSON.parse(saved)
-      } catch (e) {
-        return INITIAL_FILES
-      }
-    }
-    return INITIAL_FILES
-  })
-
-  const [folders, setFolders] = useState(() => {
-    const saved = localStorage.getItem('cloudbox_folders')
-    if (saved) {
-      try {
-        return JSON.parse(saved)
-      } catch (e) {
-        return INITIAL_FOLDERS
-      }
-    }
-    return INITIAL_FOLDERS
-  })
-
-  const [downloadLinks, setDownloadLinks] = useState(() => {
-    const saved = localStorage.getItem('cloudbox_download_links')
-    if (saved) {
-      try {
-        return JSON.parse(saved)
-      } catch (e) {
-        return INITIAL_DOWNLOAD_LINKS
-      }
-    }
-    return INITIAL_DOWNLOAD_LINKS
-  })
+  const [files, setFiles] = useState([])
+  const [folders, setFolders] = useState([])
+  const [downloadLinks, setDownloadLinks] = useState([])
+  const [isLoadingFiles, setIsLoadingFiles] = useState(true)
 
   const [currentFolderId, setCurrentFolderId] = useState(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -54,126 +22,29 @@ export const FileProvider = ({ children }) => {
   const [isCreateFolderModalOpen, setIsCreateFolderModalOpen] = useState(false)
 
   useEffect(() => {
-    const fetchSupabaseData = async () => {
+    let isMounted = true
+    const loadFileData = async () => {
       try {
-        const { data: dbFolders, error: foldersErr } = await supabase.from('folders').select('*')
-        if (!foldersErr && dbFolders && dbFolders.length > 0) {
-          setFolders(dbFolders.map(f => ({
-            id: f.id,
-            name: f.name,
-            userId: f.user_id,
-            parentId: f.parent_id,
-            color: f.color,
-            isDeleted: Boolean(f.is_deleted),
-            deletedAt: f.deleted_at,
-            createdAt: f.created_at
-          })))
-        } else if (!foldersErr && dbFolders && dbFolders.length === 0) {
-          for (const f of INITIAL_FOLDERS) {
-            await supabase.from('folders').upsert({
-              id: f.id,
-              name: f.name,
-              user_id: f.userId,
-              parent_id: f.parentId,
-              color: f.color,
-              is_deleted: f.isDeleted,
-              deleted_at: f.deletedAt,
-              created_at: f.createdAt
-            })
-          }
-        }
-
-        const { data: dbFiles, error: filesErr } = await supabase.from('files').select('*')
-        if (!filesErr && dbFiles && dbFiles.length > 0) {
-          setFiles(dbFiles.map(f => ({
-            id: f.id,
-            name: f.name,
-            userId: f.user_id,
-            folderId: f.folder_id,
-            size: Number(f.size) || 0,
-            type: f.type,
-            mimeType: f.mime_type,
-            url: f.url,
-            content: f.content,
-            isDeleted: Boolean(f.is_deleted),
-            deletedAt: f.deleted_at,
-            isRestricted: Boolean(f.is_restricted),
-            restrictionReason: f.restriction_reason,
-            downloadsCount: Number(f.downloads_count) || 0,
-            createdAt: f.created_at
-          })))
-        } else if (!filesErr && dbFiles && dbFiles.length === 0) {
-          for (const fi of INITIAL_FILES) {
-            await supabase.from('files').upsert({
-              id: fi.id,
-              name: fi.name,
-              user_id: fi.userId,
-              folder_id: fi.folderId,
-              size: fi.size,
-              type: fi.type,
-              mime_type: fi.mimeType,
-              url: fi.url,
-              content: fi.content,
-              is_deleted: fi.isDeleted,
-              deleted_at: fi.deletedAt,
-              is_restricted: fi.isRestricted,
-              restriction_reason: fi.restrictionReason,
-              downloads_count: fi.downloadsCount,
-              created_at: fi.createdAt
-            })
-          }
-        }
-
-        const { data: dbLinks, error: linksErr } = await supabase.from('download_links').select('*')
-        if (!linksErr && dbLinks && dbLinks.length > 0) {
-          setDownloadLinks(dbLinks.map(l => ({
-            id: l.id,
-            userId: l.user_id,
-            targetType: l.target_type,
-            targetId: l.target_id,
-            title: l.title,
-            token: l.token,
-            password: l.password,
-            includePasswordInUrl: Boolean(l.include_password_in_url),
-            expiresAt: l.expires_at,
-            downloadsCount: Number(l.downloads_count) || 0,
-            createdAt: l.created_at
-          })))
-        } else if (!linksErr && dbLinks && dbLinks.length === 0) {
-          for (const l of INITIAL_DOWNLOAD_LINKS) {
-            await supabase.from('download_links').upsert({
-              id: l.id,
-              user_id: l.userId,
-              target_type: l.targetType,
-              target_id: l.targetId,
-              title: l.title,
-              token: l.token,
-              password: l.password,
-              include_password_in_url: l.includePasswordInUrl,
-              expires_at: l.expiresAt,
-              downloads_count: l.downloadsCount,
-              created_at: l.createdAt
-            })
-          }
+        const [dbFolders, dbFiles, dbLinks] = await Promise.all([
+          apiRequest('/folders'),
+          apiRequest('/files'),
+          apiRequest('/download-links')
+        ])
+        if (isMounted) {
+          setFolders(dbFolders)
+          setFiles(dbFiles)
+          setDownloadLinks(dbLinks)
         }
       } catch (e) {
+      } finally {
+        if (isMounted) setIsLoadingFiles(false)
       }
     }
-
-    fetchSupabaseData()
+    loadFileData()
+    return () => {
+      isMounted = false
+    }
   }, [])
-
-  useEffect(() => {
-    localStorage.setItem('cloudbox_files', JSON.stringify(files))
-  }, [files])
-
-  useEffect(() => {
-    localStorage.setItem('cloudbox_folders', JSON.stringify(folders))
-  }, [folders])
-
-  useEffect(() => {
-    localStorage.setItem('cloudbox_download_links', JSON.stringify(downloadLinks))
-  }, [downloadLinks])
 
   const getUserStorageUsed = (userId) => {
     return files
@@ -181,7 +52,7 @@ export const FileProvider = ({ children }) => {
       .reduce((sum, file) => sum + (file.size || 0), 0)
   }
 
-  const createFolder = async ({ name, parentId, color = '#6366f1', userId }) => {
+  const createFolder = ({ name, parentId, color = '#6366f1', userId }) => {
     const newFolder = {
       id: generateId(),
       name: name.trim(),
@@ -193,31 +64,20 @@ export const FileProvider = ({ children }) => {
       createdAt: new Date().toISOString()
     }
     setFolders(prev => [newFolder, ...prev])
-
-    try {
-      await supabase.from('folders').insert({
-        id: newFolder.id,
-        name: newFolder.name,
-        user_id: newFolder.userId,
-        parent_id: newFolder.parentId,
-        color: newFolder.color,
-        is_deleted: false,
-        created_at: newFolder.createdAt
-      })
-    } catch (e) {
-    }
-
+    apiRequest('/folders', {
+      method: 'POST',
+      body: JSON.stringify(newFolder)
+    }).catch(() => {})
     return newFolder
   }
 
-  const renameFolder = async (folderId, newName) => {
+  const renameFolder = (folderId, newName) => {
     const trimmed = newName.trim()
     setFolders(prev => prev.map(f => f.id === folderId ? { ...f, name: trimmed } : f))
-
-    try {
-      await supabase.from('folders').update({ name: trimmed }).eq('id', folderId)
-    } catch (e) {
-    }
+    apiRequest(`/folders/${folderId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name: trimmed })
+    }).catch(() => {})
   }
 
   const getAllDescendantFolderIds = (folderId, allFolders = folders) => {
@@ -229,7 +89,7 @@ export const FileProvider = ({ children }) => {
     return ids
   }
 
-  const deleteFolder = async (folderId) => {
+  const deleteFolder = (folderId) => {
     const folderIdsToDelete = getAllDescendantFolderIds(folderId)
     const now = new Date().toISOString()
 
@@ -260,21 +120,26 @@ export const FileProvider = ({ children }) => {
       setCurrentFolderId(null)
     }
 
-    try {
-      for (const id of folderIdsToDelete) {
-        await supabase.from('folders').update({ is_deleted: true, deleted_at: now }).eq('id', id)
-        await supabase.from('files').update({ is_deleted: true, deleted_at: now }).eq('folder_id', id)
-        await supabase.from('download_links').delete().eq('target_id', id)
-      }
-      for (const fid of fileIdsToDelete) {
-        await supabase.from('download_links').delete().eq('target_id', fid)
-      }
-    } catch (e) {
-    }
+    folderIdsToDelete.forEach(id => {
+      apiRequest(`/folders/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isDeleted: true, deletedAt: now })
+      }).catch(() => {})
+      apiRequest(`/download-links/by-target/${id}`, { method: 'DELETE' }).catch(() => {})
+    })
+
+    fileIdsToDelete.forEach(fid => {
+      apiRequest(`/files/${fid}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isDeleted: true, deletedAt: now })
+      }).catch(() => {})
+      apiRequest(`/download-links/by-target/${fid}`, { method: 'DELETE' }).catch(() => {})
+    })
   }
 
-  const restoreFolder = async (folderId) => {
+  const restoreFolder = (folderId) => {
     const folderIdsToRestore = getAllDescendantFolderIds(folderId)
+    const filesInFolders = files.filter(f => folderIdsToRestore.includes(f.folderId))
 
     setFolders(prev => prev.map(f => {
       if (folderIdsToRestore.includes(f.id)) {
@@ -290,16 +155,22 @@ export const FileProvider = ({ children }) => {
       return f
     }))
 
-    try {
-      for (const id of folderIdsToRestore) {
-        await supabase.from('folders').update({ is_deleted: false, deleted_at: null }).eq('id', id)
-        await supabase.from('files').update({ is_deleted: false, deleted_at: null }).eq('folder_id', id)
-      }
-    } catch (e) {
-    }
+    folderIdsToRestore.forEach(id => {
+      apiRequest(`/folders/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isDeleted: false, deletedAt: null })
+      }).catch(() => {})
+    })
+
+    filesInFolders.forEach(f => {
+      apiRequest(`/files/${f.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isDeleted: false, deletedAt: null })
+      }).catch(() => {})
+    })
   }
 
-  const uploadFile = async ({ name, size, mimeType, content, url, folderId, userId, userStorageLimit }) => {
+  const uploadFile = ({ name, size, mimeType, content, url, folderId, userId, userStorageLimit }) => {
     const used = getUserStorageUsed(userId)
     if (used + size > userStorageLimit) {
       throw new Error('Almacenamiento insuficiente. Has alcanzado el límite de tu plan actual. Por favor amplía tu plan.')
@@ -325,51 +196,34 @@ export const FileProvider = ({ children }) => {
     }
 
     setFiles(prev => [newFile, ...prev])
-
-    try {
-      await supabase.from('files').insert({
-        id: newFile.id,
-        name: newFile.name,
-        user_id: newFile.userId,
-        folder_id: newFile.folderId,
-        size: newFile.size,
-        type: newFile.type,
-        mime_type: newFile.mimeType,
-        url: newFile.url,
-        content: newFile.content,
-        is_deleted: false,
-        is_restricted: false,
-        downloads_count: 0,
-        created_at: newFile.createdAt
-      })
-    } catch (e) {
-    }
-
+    apiRequest('/files', {
+      method: 'POST',
+      body: JSON.stringify(newFile)
+    }).catch(() => {})
     return newFile
   }
 
-  const deleteFile = async (fileId) => {
+  const deleteFile = (fileId) => {
     const now = new Date().toISOString()
     setFiles(prev => prev.map(f => f.id === fileId ? { ...f, isDeleted: true, deletedAt: now } : f))
     setDownloadLinks(prev => prev.filter(l => !(l.targetType === 'file' && l.targetId === fileId)))
 
-    try {
-      await supabase.from('files').update({ is_deleted: true, deleted_at: now }).eq('id', fileId)
-      await supabase.from('download_links').delete().eq('target_id', fileId)
-    } catch (e) {
-    }
+    apiRequest(`/files/${fileId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isDeleted: true, deletedAt: now })
+    }).catch(() => {})
+    apiRequest(`/download-links/by-target/${fileId}`, { method: 'DELETE' }).catch(() => {})
   }
 
-  const restoreFile = async (fileId) => {
+  const restoreFile = (fileId) => {
     setFiles(prev => prev.map(f => f.id === fileId ? { ...f, isDeleted: false, deletedAt: null } : f))
-
-    try {
-      await supabase.from('files').update({ is_deleted: false, deleted_at: null }).eq('id', fileId)
-    } catch (e) {
-    }
+    apiRequest(`/files/${fileId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isDeleted: false, deletedAt: null })
+    }).catch(() => {})
   }
 
-  const emptyTrash = async (userId) => {
+  const emptyTrash = (userId) => {
     const deletedFiles = files.filter(f => f.userId === userId && f.isDeleted)
     const deletedFolders = folders.filter(f => f.userId === userId && f.isDeleted)
     const deletedFileIds = deletedFiles.map(f => f.id)
@@ -384,29 +238,25 @@ export const FileProvider = ({ children }) => {
       return true
     }))
 
-    try {
-      for (const fid of deletedFileIds) {
-        await supabase.from('files').delete().eq('id', fid)
-        await supabase.from('download_links').delete().eq('target_id', fid)
-      }
-      for (const foid of deletedFolderIds) {
-        await supabase.from('folders').delete().eq('id', foid)
-        await supabase.from('download_links').delete().eq('target_id', foid)
-      }
-    } catch (e) {
-    }
+    deletedFileIds.forEach(fid => {
+      apiRequest(`/files/${fid}`, { method: 'DELETE' }).catch(() => {})
+      apiRequest(`/download-links/by-target/${fid}`, { method: 'DELETE' }).catch(() => {})
+    })
+    deletedFolderIds.forEach(foid => {
+      apiRequest(`/folders/${foid}`, { method: 'DELETE' }).catch(() => {})
+      apiRequest(`/download-links/by-target/${foid}`, { method: 'DELETE' }).catch(() => {})
+    })
   }
 
-  const moveFile = async (fileId, targetFolderId) => {
+  const moveFile = (fileId, targetFolderId) => {
     setFiles(prev => prev.map(f => f.id === fileId ? { ...f, folderId: targetFolderId || null } : f))
-
-    try {
-      await supabase.from('files').update({ folder_id: targetFolderId || null }).eq('id', fileId)
-    } catch (e) {
-    }
+    apiRequest(`/files/${fileId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ folderId: targetFolderId || null })
+    }).catch(() => {})
   }
 
-  const duplicateFile = async (fileId, targetFolderId, userId, userStorageLimit) => {
+  const duplicateFile = (fileId, targetFolderId, userId, userStorageLimit) => {
     const original = files.find(f => f.id === fileId)
     if (!original) return
 
@@ -431,30 +281,14 @@ export const FileProvider = ({ children }) => {
     }
 
     setFiles(prev => [copy, ...prev])
-
-    try {
-      await supabase.from('files').insert({
-        id: copy.id,
-        name: copy.name,
-        user_id: copy.userId,
-        folder_id: copy.folderId,
-        size: copy.size,
-        type: copy.type,
-        mime_type: copy.mimeType,
-        url: copy.url,
-        content: copy.content,
-        is_deleted: false,
-        is_restricted: false,
-        downloads_count: 0,
-        created_at: copy.createdAt
-      })
-    } catch (e) {
-    }
-
+    apiRequest('/files', {
+      method: 'POST',
+      body: JSON.stringify(copy)
+    }).catch(() => {})
     return copy
   }
 
-  const createDownloadLink = async ({ targetType, targetId, title, password, includePasswordInUrl, expiresAt, userId }) => {
+  const createDownloadLink = ({ targetType, targetId, title, password, includePasswordInUrl, expiresAt, userId }) => {
     const token = generateToken(10)
     const newLink = {
       id: generateId(),
@@ -471,105 +305,73 @@ export const FileProvider = ({ children }) => {
     }
 
     setDownloadLinks(prev => [newLink, ...prev])
-
-    try {
-      await supabase.from('download_links').insert({
-        id: newLink.id,
-        user_id: newLink.userId,
-        target_type: newLink.targetType,
-        target_id: newLink.targetId,
-        title: newLink.title,
-        token: newLink.token,
-        password: newLink.password,
-        include_password_in_url: newLink.includePasswordInUrl,
-        expires_at: newLink.expiresAt,
-        downloads_count: 0,
-        created_at: newLink.createdAt
-      })
-    } catch (e) {
-    }
-
+    apiRequest('/download-links', {
+      method: 'POST',
+      body: JSON.stringify(newLink)
+    }).catch(() => {})
     return newLink
   }
 
-  const revokeDownloadLink = async (linkId) => {
+  const revokeDownloadLink = (linkId) => {
     setDownloadLinks(prev => prev.filter(l => l.id !== linkId))
-
-    try {
-      await supabase.from('download_links').delete().eq('id', linkId)
-    } catch (e) {
-    }
+    apiRequest(`/download-links/${linkId}`, { method: 'DELETE' }).catch(() => {})
   }
 
-  const recordDownload = async (linkId) => {
+  const recordDownload = (linkId) => {
     const link = downloadLinks.find(l => l.id === linkId)
     if (!link) return
 
-    const nextCount = (link.downloadsCount || 0) + 1
-    setDownloadLinks(prev => prev.map(l => l.id === linkId ? { ...l, downloadsCount: nextCount } : l))
-
-    try {
-      await supabase.from('download_links').update({ downloads_count: nextCount }).eq('id', linkId)
-    } catch (e) {
-    }
+    const nextLinkCount = (link.downloadsCount || 0) + 1
+    setDownloadLinks(prev => prev.map(l => l.id === linkId ? { ...l, downloadsCount: nextLinkCount } : l))
+    apiRequest(`/download-links/${linkId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ downloadsCount: nextLinkCount })
+    }).catch(() => {})
 
     if (link.targetType === 'file') {
-      const fileTarget = files.find(f => f.id === link.targetId)
-      const nextFileCount = (fileTarget?.downloadsCount || 0) + 1
+      const targetFile = files.find(f => f.id === link.targetId)
+      const nextFileCount = (targetFile?.downloadsCount || 0) + 1
       setFiles(prev => prev.map(f => f.id === link.targetId ? { ...f, downloadsCount: nextFileCount } : f))
-
-      try {
-        await supabase.from('files').update({ downloads_count: nextFileCount }).eq('id', link.targetId)
-      } catch (e) {
-      }
+      apiRequest(`/files/${link.targetId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ downloadsCount: nextFileCount })
+      }).catch(() => {})
     }
   }
 
-  const adminRestrictFile = async (fileId, reason) => {
+  const adminRestrictFile = (fileId, reason) => {
     const textReason = reason || 'Restringido por moderación del administrador.'
     setFiles(prev => prev.map(f => f.id === fileId ? {
       ...f,
       isRestricted: true,
       restrictionReason: textReason
     } : f))
-
-    try {
-      await supabase.from('files').update({
-        is_restricted: true,
-        restriction_reason: textReason
-      }).eq('id', fileId)
-    } catch (e) {
-    }
+    apiRequest(`/files/${fileId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isRestricted: true, restrictionReason: textReason })
+    }).catch(() => {})
   }
 
-  const adminUnrestrictFile = async (fileId) => {
+  const adminUnrestrictFile = (fileId) => {
     setFiles(prev => prev.map(f => f.id === fileId ? {
       ...f,
       isRestricted: false,
       restrictionReason: null
     } : f))
-
-    try {
-      await supabase.from('files').update({
-        is_restricted: false,
-        restriction_reason: null
-      }).eq('id', fileId)
-    } catch (e) {
-    }
+    apiRequest(`/files/${fileId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ isRestricted: false, restrictionReason: null })
+    }).catch(() => {})
   }
 
-  const adminDeleteFilePermanently = async (fileId) => {
+  const adminDeleteFilePermanently = (fileId) => {
     setFiles(prev => prev.filter(f => f.id !== fileId))
     setDownloadLinks(prev => prev.filter(l => !(l.targetType === 'file' && l.targetId === fileId)))
-
-    try {
-      await supabase.from('files').delete().eq('id', fileId)
-      await supabase.from('download_links').delete().eq('target_id', fileId)
-    } catch (e) {
-    }
+    apiRequest(`/files/${fileId}`, { method: 'DELETE' }).catch(() => {})
+    apiRequest(`/download-links/by-target/${fileId}`, { method: 'DELETE' }).catch(() => {})
   }
 
-  const adminDeleteFolderPermanently = async (folderId) => {
+  const adminDeleteFolderPermanently = (folderId) => {
     const folderIdsToDelete = getAllDescendantFolderIds(folderId)
     const filesToDelete = files.filter(f => folderIdsToDelete.includes(f.folderId))
     const fileIds = filesToDelete.map(f => f.id)
@@ -582,17 +384,14 @@ export const FileProvider = ({ children }) => {
       return true
     }))
 
-    try {
-      for (const id of folderIdsToDelete) {
-        await supabase.from('folders').delete().eq('id', id)
-        await supabase.from('download_links').delete().eq('target_id', id)
-      }
-      for (const fid of fileIds) {
-        await supabase.from('files').delete().eq('id', fid)
-        await supabase.from('download_links').delete().eq('target_id', fid)
-      }
-    } catch (e) {
-    }
+    folderIdsToDelete.forEach(id => {
+      apiRequest(`/folders/${id}`, { method: 'DELETE' }).catch(() => {})
+      apiRequest(`/download-links/by-target/${id}`, { method: 'DELETE' }).catch(() => {})
+    })
+    fileIds.forEach(fid => {
+      apiRequest(`/files/${fid}`, { method: 'DELETE' }).catch(() => {})
+      apiRequest(`/download-links/by-target/${fid}`, { method: 'DELETE' }).catch(() => {})
+    })
   }
 
   return (
@@ -601,6 +400,7 @@ export const FileProvider = ({ children }) => {
         files,
         folders,
         downloadLinks,
+        isLoadingFiles,
         currentFolderId,
         setCurrentFolderId,
         searchQuery,

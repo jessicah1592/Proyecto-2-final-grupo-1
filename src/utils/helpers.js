@@ -86,6 +86,16 @@ export const downloadBlob = (content, filename, mimeType = 'application/octet-st
   URL.revokeObjectURL(url)
 }
 
+export const stopMediaElement = (mediaEl) => {
+  if (!mediaEl) return
+  mediaEl.pause()
+  mediaEl.currentTime = 0
+  mediaEl.removeAttribute('src')
+  const sources = mediaEl.querySelectorAll('source')
+  sources.forEach((source) => source.removeAttribute('src'))
+  mediaEl.load()
+}
+
 export const AVATAR_PRESETS = [
   'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=256&q=80',
   'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80',

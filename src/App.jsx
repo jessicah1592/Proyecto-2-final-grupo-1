@@ -29,11 +29,12 @@ import { PublicShareView } from './components/shares/PublicShareView'
 import { STORAGE_PLANS } from './data/initialData'
 
 const AppContent = () => {
-  const { currentUser, users, verifyAccount } = useAuth()
+  const { currentUser, users, verifyAccount, isLoadingAuth } = useAuth()
   const {
     files,
     folders,
     downloadLinks,
+    isLoadingFiles,
     recordDownload,
     previewFile,
     setPreviewFile,
@@ -90,6 +91,15 @@ const AppContent = () => {
       setIsResetPasswordOpen(true)
     }
   }, [])
+
+  if (isLoadingAuth || isLoadingFiles) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center gap-3 text-slate-600">
+        <div className="w-10 h-10 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" />
+        <p className="text-xs font-semibold">Cargando datos desde SQLite...</p>
+      </div>
+    )
+  }
 
   if (publicShareToken) {
     return (

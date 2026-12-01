@@ -1,27 +1,51 @@
-import React, { useState } from 'react'
+import React, { useState, useRef, useEffect, useCallback } from 'react'
 import {
   X,
   Download,
   Share2,
-  Maximize2,
   ZoomIn,
   ZoomOut,
   RotateCw,
-  Play,
-  Pause,
   Volume2,
-  VolumeX,
   FileText,
   FileCode,
   ShieldAlert
 } from 'lucide-react'
-import { formatBytes, formatDate, downloadBlob } from '../../utils/helpers'
+import { formatBytes, formatDate, downloadBlob, stopMediaElement } from '../../utils/helpers'
 
 export const FilePreviewModal = ({ file, isOpen, onClose, onShare }) => {
-  if (!isOpen || !file) return null
-
   const [zoom, setZoom] = useState(1)
   const [rotation, setRotation] = useState(0)
+  const mediaRef = useRef(null)
+
+  const handleClose = useCallback(() => {
+    stopMediaElement(mediaRef.current)
+    onClose()
+  }, [onClose])
+
+  useEffect(() => {
+    setZoom(1)
+    setRotation(0)
+    const currentMedia = mediaRef.current
+    return () => {
+      stopMediaElement(currentMedia)
+    }
+  }, [isOpen, file?.id])
+
+  useEffect(() => {
+    if (!isOpen) return
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        handleClose()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isOpen, handleClose])
+
+  if (!isOpen || !file) return null
 
   const handleDownload = () => {
     downloadBlob(file.url || file.content, file.name, file.mimeType)
@@ -94,7 +118,7 @@ export const FilePreviewModal = ({ file, isOpen, onClose, onShare }) => {
           <p className="text-xs text-slate-400 mb-6">{formatBytes(file.size)} • Reproducción directa</p>
 
           <div className="max-w-md mx-auto">
-            <audio controls autoPlay className="w-full outline-none">
+            <audio key={file.id} ref={mediaRef} controls autoPlay className="w-full outline-none">
               <source src={file.url} type={file.mimeType || 'audio/mpeg'} />
               Tu navegador no soporta el reproductor de audio.
             </audio>
@@ -107,6 +131,8 @@ export const FilePreviewModal = ({ file, isOpen, onClose, onShare }) => {
       return (
         <div className="bg-black rounded-2xl overflow-hidden shadow-2xl flex items-center justify-center">
           <video
+            key={file.id}
+            ref={mediaRef}
             controls
             autoPlay
             className="w-full max-h-[65vh] object-contain outline-none"
@@ -173,7 +199,12 @@ export const FilePreviewModal = ({ file, isOpen, onClose, onShare }) => {
   }
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-3 sm:p-6">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) handleClose()
+      }}
+      className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/70 backdrop-blur-md flex items-center justify-center p-3 sm:p-6"
+    >
       <div className="bg-white rounded-3xl max-w-4xl w-full shadow-2xl border border-slate-100 overflow-hidden flex flex-col max-h-[92vh] animate-in fade-in zoom-in-95">
         <div className="p-4 sm:px-6 border-b border-slate-100 flex items-center justify-between bg-slate-50">
           <div className="flex items-center gap-3 min-w-0 flex-1 mr-4">
@@ -201,7 +232,7 @@ export const FilePreviewModal = ({ file, isOpen, onClose, onShare }) => {
             </button>
 
             <button
-              onClick={onClose}
+              onClick={handleClose}
               className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-200/60"
             >
               <X className="w-5 h-5" />

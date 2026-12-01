@@ -1,48 +1,16 @@
-# CloudBox - Gestión y Almacenamiento de Archivos (Prisma + Supabase)
+# CloudBox - Plataforma de Gestión y Almacenamiento Seguro de Archivos
 
-Sistema web desarrollado con **React**, **Vite**, **Tailwind CSS**, **Prisma ORM** y **Supabase** para la gestión personal de archivos en la nube, carpetas jerárquicas, previsualización multimedia interactiva, enlaces de descarga protegidos con contraseña, chat comunitario en tiempo real, planes de almacenamiento con pago simulado y panel de administración global.
-
----
-
-## Integración con Prisma ORM
-
-Se ha configurado **Prisma** para gestionar los modelos de la base de datos PostgreSQL alojada en Supabase.
-
-### 1. Esquema de Datos (`prisma/schema.prisma`)
-Define los modelos mapeados a las tablas de la base de datos:
-- `Profile`: Gestión de usuarios, credenciales, roles, biografía, foto de perfil, planes y cuotas.
-- `Folder`: Jerarquía de carpetas con soporte de subcarpetas y papelera.
-- `File`: Archivos subidos, tipos MIME, peso, URLs y estado de moderación.
-- `DownloadLink`: Enlaces de descarga con tokens únicos, contraseñas y expiración.
-- `ChatMessage`: Mensajes del chat comunitario.
-
-### 2. Variables de Entorno (`.env`)
-En el archivo `.env` se encuentran configuradas las variables de conexión directa y agrupada (pooler) de Supabase para Prisma:
-```env
-DATABASE_URL="postgresql://postgres.ygygrvmfwfepmyazymgg:[TU_CONTRASENA_SUPABASE]@aws-0-us-east-1.pooler.supabase.com:6543/postgres?pgbouncer=true"
-DIRECT_URL="postgresql://postgres.ygygrvmfwfepmyazymgg:[TU_CONTRASENA_SUPABASE]@aws-0-us-east-1.pooler.supabase.com:5432/postgres"
-```
-*(Reemplaza `[TU_CONTRASENA_SUPABASE]` con la contraseña de tu base de datos en Supabase).*
-
-### 3. Comandos de Prisma Disponibles
-
-| Comando | Acción |
-| :--- | :--- |
-| `npm run prisma:generate` | Genera el cliente tipado de Prisma `@prisma/client`. |
-| `npm run prisma:push` | Sincroniza y crea las tablas directamente en la base de datos de Supabase sin necesidad de migraciones manuales. |
-| `npm run prisma:studio` | Abre la interfaz gráfica visual de Prisma Studio en el navegador para ver y editar registros en vivo. |
-| `npm run prisma:seed` | Ejecuta el archivo semilla (`prisma/seed.js`) para insertar los usuarios iniciales. |
-| `npm run server` | Inicia el servidor backend API Express (`server.js`) impulsado por Prisma Client en el puerto 5000. |
+Sistema web desarrollado con **React**, **Vite** y **Tailwind CSS** para la gestión personal de archivos en la nube, carpetas jerárquicas, previsualización multimedia interactiva, enlaces de descarga seguros con contraseña y expiración, chat comunitario integrado, planes de almacenamiento con pago simulado y panel de administración integral.
 
 ---
 
-## Características Principales
+## Características Implementadas
 
 ### 1. Registro y Autenticación de Usuarios
-- Formulario de registro con nombre, correo, contraseña, biografía y selección de foto de perfil (avatares predefinidos o subida de imagen propia desde el equipo).
-- Inicio de sesión con validación de credenciales, comprobación de estado de bloqueo y sincronización con Supabase.
-- Validación por correo electrónico con códigos de 6 dígitos y enlaces directos (`?verify=` y `?reset=`).
-- Buzón interactivo de notificaciones y correos del sistema en pantalla con confirmación en 1 clic y soporte opcional para integración con EmailJS.
+- Formulario de registro completo que permite ingresar nombre, correo, contraseña, biografía y selección de foto de perfil (avatares predefinidos o subida de imagen propia desde el dispositivo).
+- Inicio de sesión con validación de credenciales, bloqueo de cuentas suspendidas y verificación obligatoria de correo.
+- Confirmación de cuenta y recuperación de contraseña mediante despacho de correo electrónico con códigos de 6 dígitos y enlaces directos (`?verify=` y `?reset=`).
+- Buzón interactivo de notificaciones y correos del sistema en tiempo real para visualizar los correos recibidos, con botón de confirmación en 1 clic y soporte opcional para integración con EmailJS.
 
 ### 2. Gestión de Archivos
 - Carga de archivos desde el dispositivo mediante selector o arrastrar y soltar (Drag and Drop), con verificación de cuota de almacenamiento disponible.
@@ -80,8 +48,8 @@ DIRECT_URL="postgresql://postgres.ygygrvmfwfepmyazymgg:[TU_CONTRASENA_SUPABASE]@
 - Revocación independiente de cualquier enlace sin alterar los demás enlaces activos.
 - Portal público de descarga (`?share=TOKEN`) con validación de clave, comprobación de expiración, previsualización y descarga individual o masiva de carpetas.
 
-### 6. Chat Integrado con Supabase Realtime
-- Comunicación instantánea entre usuarios con suscripción a eventos de Supabase Realtime.
+### 6. Chat Integrado
+- Comunicación entre usuarios registrados con actualización inmediata.
 - Identificación de usuario con avatar, nombre y hora.
 - Herramientas de moderación en tiempo real para el administrador.
 
@@ -111,19 +79,25 @@ DIRECT_URL="postgresql://postgres.ygygrvmfwfepmyazymgg:[TU_CONTRASENA_SUPABASE]@
 
 ---
 
+## Base de Datos SQLite
+
+El proyecto almacena toda la persistencia (usuarios, sesiones, carpetas, archivos, enlaces de descarga, mensajes de chat y correos) en una base de datos **SQLite** ubicada en `database/cloudbox.sqlite`, gestionada por el servidor Express (`server/index.js` y `server/db.js`).
+
 ## Instrucciones para Ejecutar el Proyecto
 
-1. Iniciar la aplicación React en modo desarrollo:
+1. Instalar las dependencias (si no se han instalado):
+```bash
+npm install
+```
+
+2. Iniciar la aplicación completa (servidor SQLite en el puerto `5000` + frontend Vite en el puerto `3000`):
 ```bash
 npm run dev
 ```
 
-2. (Opcional) Iniciar el servidor API backend con Prisma:
-```bash
-npm run server
-```
+3. Abrir en el navegador en `http://localhost:3000`.
 
-3. (Opcional) Visualizar los datos en Prisma Studio:
+4. Para generar el paquete de producción:
 ```bash
-npm run prisma:studio
+npm run build
 ```

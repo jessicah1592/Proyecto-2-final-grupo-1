@@ -1,103 +1,58 @@
 import React, { createContext, useContext, useState, useEffect } from 'react'
-import { INITIAL_USERS } from '../data/initialData'
 import { useEmail } from './EmailContext'
-import { generateId, generateToken } from '../utils/helpers'
-import { supabase } from '../lib/supabase'
+import { generateId } from '../utils/helpers'
+import { apiRequest } from '../utils/api'
 
 const AuthContext = createContext(null)
 
 export const AuthProvider = ({ children }) => {
   const { sendEmail } = useEmail()
 
-  const [users, setUsers] = useState(() => {
-    const saved = localStorage.getItem('cloudbox_users')
-    if (saved) {
-      try {
-        return JSON.parse(saved)
-      } catch (e) {
-        return INITIAL_USERS
-      }
-    }
-    return INITIAL_USERS
-  })
-
-  const [currentUser, setCurrentUser] = useState(() => {
-    const saved = localStorage.getItem('cloudbox_current_user')
-    if (saved) {
-      try {
-        return JSON.parse(saved)
-      } catch (e) {
-        return INITIAL_USERS[1]
-      }
-    }
-    return INITIAL_USERS[1]
-  })
-
+  const [users, setUsers] = useState([])
+  const [currentUser, setCurrentUser] = useState(null)
+  const [isLoadingAuth, setIsLoadingAuth] = useState(true)
   const [pendingVerification, setPendingVerification] = useState(null)
   const [resetPasswordTokenData, setResetPasswordTokenData] = useState(null)
 
   useEffect(() => {
-    const fetchSupabaseProfiles = async () => {
+    let isMounted = true
+    const loadAuthData = async () => {
       try {
-        const { data, error } = await supabase.from('profiles').select('*')
-        if (!error && data && data.length > 0) {
-          const mapped = data.map(p => ({
-            id: p.id,
-            name: p.name,
-            email: p.email,
-            password: p.password,
-            role: p.role || 'user',
-            bio: p.bio,
-            avatar: p.avatar,
-            plan: p.plan || 'free',
-            storageLimit: Number(p.storage_limit) || 5368709120,
-            isVerified: Boolean(p.is_verified),
-            verificationToken: p.verification_token,
-            resetToken: p.reset_token,
-            isBlocked: Boolean(p.is_blocked),
-            createdAt: p.created_at
-          }))
-          setUsers(mapped)
-        } else if (!error && data && data.length === 0) {
-          for (const u of INITIAL_USERS) {
-            await supabase.from('profiles').upsert({
-              id: u.id,
-              name: u.name,
-              email: u.email,
-              password: u.password,
-              role: u.role,
-              bio: u.bio,
-              avatar: u.avatar,
-              plan: u.plan,
-              storage_limit: u.storageLimit,
-              is_verified: u.isVerified,
-              is_blocked: u.isBlocked,
-              created_at: u.createdAt
-            })
+        const [dbUsers, session] = await Promise.all([
+          apiRequest('/users'),
+          apiRequest('/session')
+        ])
+        if (isMounted) {
+          setUsers(dbUsers)
+          if (session?.currentUserId) {
+            const found = dbUsers.find(u => u.id === session.currentUserId)
+            setCurrentUser(found || null)
           }
         }
       } catch (e) {
+      } finally {
+        if (isMounted) setIsLoadingAuth(false)
       }
     }
-
-    fetchSupabaseProfiles()
+    loadAuthData()
+    return () => {
+      isMounted = false
+    }
   }, [])
 
-  useEffect(() => {
-    localStorage.setItem('cloudbox_users', JSON.stringify(users))
-  }, [users])
+  const persistSession = (userId) => {
+    apiRequest('/session', {
+      method: 'PUT',
+      body: JSON.stringify({ currentUserId: userId || null })
+    }).catch(() => {})
+  }
 
-  useEffect(() => {
-    if (currentUser) {
-      localStorage.setItem('cloudbox_current_user', JSON.stringify(currentUser))
-      const fresh = users.find(u => u.id === currentUser.id)
-      if (fresh && JSON.stringify(fresh) !== JSON.stringify(currentUser)) {
-        setCurrentUser(fresh)
-      }
-    } else {
-      localStorage.removeItem('cloudbox_current_user')
-    }
-  }, [users, currentUser])
+  const persistUserUpdate = (userId, updates) => {
+    apiRequest(`/users/${userId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates)
+    }).catch(() => {})
+  }
 
   const register = async ({ name, email, password, bio, avatar }) => {
     const existing = users.find(u => u.email.toLowerCase() === email.toLowerCase().trim())
@@ -125,24 +80,10 @@ export const AuthProvider = ({ children }) => {
     setUsers(prev => [...prev, newUser])
     setPendingVerification({ email: newUser.email, token: verificationToken })
 
-    try {
-      await supabase.from('profiles').insert({
-        id: newUser.id,
-        name: newUser.name,
-        email: newUser.email,
-        password: newUser.password,
-        role: newUser.role,
-        bio: newUser.bio,
-        avatar: newUser.avatar,
-        plan: newUser.plan,
-        storage_limit: newUser.storageLimit,
-        is_verified: false,
-        verification_token: verificationToken,
-        is_blocked: false,
-        created_at: newUser.createdAt
-      })
-    } catch (e) {
-    }
+    await apiRequest('/users', {
+      method: 'POST',
+      body: JSON.stringify(newUser)
+    })
 
     await sendEmail({
       to: newUser.email,
@@ -156,7 +97,7 @@ export const AuthProvider = ({ children }) => {
     return newUser
   }
 
-  const verifyAccount = async (email, token) => {
+  const verifyAccount = (email, token) => {
     const user = users.find(u => u.email.toLowerCase() === email.toLowerCase().trim())
     if (!user) {
       throw new Error('Usuario no encontrado.')
@@ -169,15 +110,8 @@ export const AuthProvider = ({ children }) => {
     setUsers(prev => prev.map(u => u.id === user.id ? updatedUser : u))
     setCurrentUser(updatedUser)
     setPendingVerification(null)
-
-    try {
-      await supabase.from('profiles').update({
-        is_verified: true,
-        verification_token: null
-      }).eq('id', user.id)
-    } catch (e) {
-    }
-
+    persistUserUpdate(user.id, { isVerified: true, verificationToken: null })
+    persistSession(updatedUser.id)
     return updatedUser
   }
 
@@ -188,13 +122,7 @@ export const AuthProvider = ({ children }) => {
     const newToken = Math.floor(100000 + Math.random() * 900000).toString()
     setUsers(prev => prev.map(u => u.id === user.id ? { ...u, verificationToken: newToken } : u))
     setPendingVerification({ email: user.email, token: newToken })
-
-    try {
-      await supabase.from('profiles').update({
-        verification_token: newToken
-      }).eq('id', user.id)
-    } catch (e) {
-    }
+    persistUserUpdate(user.id, { verificationToken: newToken })
 
     await sendEmail({
       to: user.email,
@@ -219,11 +147,13 @@ export const AuthProvider = ({ children }) => {
       throw new Error('Debes confirmar tu cuenta por correo electrónico antes de ingresar.')
     }
     setCurrentUser(user)
+    persistSession(user.id)
     return user
   }
 
   const logout = () => {
     setCurrentUser(null)
+    persistSession(null)
   }
 
   const requestPasswordReset = async (email) => {
@@ -235,13 +165,7 @@ export const AuthProvider = ({ children }) => {
     const resetToken = Math.floor(100000 + Math.random() * 900000).toString()
     setUsers(prev => prev.map(u => u.id === user.id ? { ...u, resetToken } : u))
     setResetPasswordTokenData({ email: user.email, token: resetToken })
-
-    try {
-      await supabase.from('profiles').update({
-        reset_token: resetToken
-      }).eq('id', user.id)
-    } catch (e) {
-    }
+    persistUserUpdate(user.id, { resetToken })
 
     await sendEmail({
       to: user.email,
@@ -255,7 +179,7 @@ export const AuthProvider = ({ children }) => {
     return resetToken
   }
 
-  const resetPassword = async (email, token, newPassword) => {
+  const resetPassword = (email, token, newPassword) => {
     const user = users.find(u => u.email.toLowerCase() === email.toLowerCase().trim())
     if (!user) {
       throw new Error('Usuario no encontrado.')
@@ -266,17 +190,10 @@ export const AuthProvider = ({ children }) => {
 
     setUsers(prev => prev.map(u => u.id === user.id ? { ...u, password: newPassword, resetToken: null } : u))
     setResetPasswordTokenData(null)
-
-    try {
-      await supabase.from('profiles').update({
-        password: newPassword,
-        reset_token: null
-      }).eq('id', user.id)
-    } catch (e) {
-    }
+    persistUserUpdate(user.id, { password: newPassword, resetToken: null })
   }
 
-  const updateProfile = async ({ name, bio, avatar }) => {
+  const updateProfile = ({ name, bio, avatar }) => {
     if (!currentUser) return
     const updated = {
       ...currentUser,
@@ -286,18 +203,14 @@ export const AuthProvider = ({ children }) => {
     }
     setUsers(prev => prev.map(u => u.id === currentUser.id ? updated : u))
     setCurrentUser(updated)
-
-    try {
-      await supabase.from('profiles').update({
-        name: updated.name,
-        bio: updated.bio,
-        avatar: updated.avatar
-      }).eq('id', currentUser.id)
-    } catch (e) {
-    }
+    persistUserUpdate(currentUser.id, {
+      name: updated.name,
+      bio: updated.bio,
+      avatar: updated.avatar
+    })
   }
 
-  const upgradeUserPlan = async (userId, planId, newLimit) => {
+  const upgradeUserPlan = (userId, planId, newLimit) => {
     setUsers(prev => prev.map(u => {
       if (u.id === userId) {
         return { ...u, plan: planId, storageLimit: newLimit }
@@ -307,71 +220,41 @@ export const AuthProvider = ({ children }) => {
     if (currentUser && currentUser.id === userId) {
       setCurrentUser(prev => ({ ...prev, plan: planId, storageLimit: newLimit }))
     }
-
-    try {
-      await supabase.from('profiles').update({
-        plan: planId,
-        storage_limit: newLimit
-      }).eq('id', userId)
-    } catch (e) {
-    }
+    persistUserUpdate(userId, { plan: planId, storageLimit: newLimit })
   }
 
-  const adminToggleBlockUser = async (userId) => {
-    let nextBlocked = false
-    setUsers(prev => prev.map(u => {
-      if (u.id === userId) {
-        nextBlocked = !u.isBlocked
-        return { ...u, isBlocked: nextBlocked }
-      }
-      return u
-    }))
-
-    try {
-      await supabase.from('profiles').update({
-        is_blocked: nextBlocked
-      }).eq('id', userId)
-    } catch (e) {
+  const adminToggleBlockUser = (userId) => {
+    const target = users.find(u => u.id === userId)
+    if (!target) return
+    const nextBlocked = !target.isBlocked
+    setUsers(prev => prev.map(u => u.id === userId ? { ...u, isBlocked: nextBlocked } : u))
+    if (currentUser && currentUser.id === userId) {
+      setCurrentUser(prev => ({ ...prev, isBlocked: nextBlocked }))
     }
+    persistUserUpdate(userId, { isBlocked: nextBlocked })
   }
 
-  const adminResetUserPassword = async (userId, newPassword) => {
-    setUsers(prev => prev.map(u => {
-      if (u.id === userId) {
-        return { ...u, password: newPassword }
-      }
-      return u
-    }))
-
-    try {
-      await supabase.from('profiles').update({
-        password: newPassword
-      }).eq('id', userId)
-    } catch (e) {
+  const adminResetUserPassword = (userId, newPassword) => {
+    setUsers(prev => prev.map(u => u.id === userId ? { ...u, password: newPassword } : u))
+    if (currentUser && currentUser.id === userId) {
+      setCurrentUser(prev => ({ ...prev, password: newPassword }))
     }
+    persistUserUpdate(userId, { password: newPassword })
   }
 
-  const adminUpdateUserPlan = async (userId, planId, newLimit) => {
-    setUsers(prev => prev.map(u => {
-      if (u.id === userId) {
-        return { ...u, plan: planId, storageLimit: newLimit }
-      }
-      return u
-    }))
-
-    try {
-      await supabase.from('profiles').update({
-        plan: planId,
-        storage_limit: newLimit
-      }).eq('id', userId)
-    } catch (e) {
+  const adminUpdateUserPlan = (userId, planId, newLimit) => {
+    setUsers(prev => prev.map(u => u.id === userId ? { ...u, plan: planId, storageLimit: newLimit } : u))
+    if (currentUser && currentUser.id === userId) {
+      setCurrentUser(prev => ({ ...prev, plan: planId, storageLimit: newLimit }))
     }
+    persistUserUpdate(userId, { plan: planId, storageLimit: newLimit })
   }
 
   const switchAccountQuick = (userId) => {
     const target = users.find(u => u.id === userId)
     if (target) {
       setCurrentUser(target)
+      persistSession(target.id)
     }
   }
 
@@ -380,6 +263,7 @@ export const AuthProvider = ({ children }) => {
       value={{
         users,
         currentUser,
+        isLoadingAuth,
         pendingVerification,
         setPendingVerification,
         resetPasswordTokenData,

@@ -1,0 +1,292 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import initSqlJs from 'sql.js'
+import {
+  INITIAL_USERS,
+  INITIAL_FOLDERS,
+  INITIAL_FILES,
+  INITIAL_DOWNLOAD_LINKS,
+  INITIAL_CHAT_MESSAGES
+} from '../src/data/initialData.js'
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
+const dbDir = path.resolve(__dirname, '..', 'database')
+const dbPath = path.join(dbDir, 'cloudbox.sqlite')
+
+let SQL = null
+let db = null
+
+export const saveDatabase = () => {
+  if (!db) return
+  if (!fs.existsSync(dbDir)) {
+    fs.mkdirSync(dbDir, { recursive: true })
+  }
+  const data = db.export()
+  fs.writeFileSync(dbPath, Buffer.from(data))
+}
+
+export const queryAll = (sql, params = []) => {
+  const stmt = db.prepare(sql)
+  stmt.bind(params)
+  const rows = []
+  while (stmt.step()) {
+    rows.push(stmt.getAsObject())
+  }
+  stmt.free()
+  return rows
+}
+
+export const queryOne = (sql, params = []) => {
+  const rows = queryAll(sql, params)
+  return rows[0] || null
+}
+
+export const runStatement = (sql, params = []) => {
+  const stmt = db.prepare(sql)
+  stmt.run(params)
+  stmt.free()
+  saveDatabase()
+}
+
+const seedInitialData = () => {
+  const existingUsers = queryOne('SELECT COUNT(*) AS count FROM users')
+  if (existingUsers && existingUsers.count > 0) return
+
+  for (const u of INITIAL_USERS) {
+    db.run(
+      `INSERT INTO users (id, name, email, password, role, bio, avatar, plan, storage_limit, is_verified, verification_token, reset_token, is_blocked, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        u.id,
+        u.name,
+        u.email,
+        u.password,
+        u.role,
+        u.bio || '',
+        u.avatar || '',
+        u.plan || 'free',
+        u.storageLimit,
+        u.isVerified ? 1 : 0,
+        u.verificationToken || null,
+        u.resetToken || null,
+        u.isBlocked ? 1 : 0,
+        u.createdAt
+      ]
+    )
+  }
+
+  for (const f of INITIAL_FOLDERS) {
+    db.run(
+      `INSERT INTO folders (id, user_id, name, parent_id, color, is_deleted, deleted_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        f.id,
+        f.userId,
+        f.name,
+        f.parentId || null,
+        f.color || '#6366f1',
+        f.isDeleted ? 1 : 0,
+        f.deletedAt || null,
+        f.createdAt
+      ]
+    )
+  }
+
+  for (const fi of INITIAL_FILES) {
+    db.run(
+      `INSERT INTO files (id, user_id, folder_id, name, size, type, mime_type, url, content, is_deleted, deleted_at, is_restricted, restriction_reason, downloads_count, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        fi.id,
+        fi.userId,
+        fi.folderId || null,
+        fi.name,
+        fi.size || 0,
+        fi.type,
+        fi.mimeType || 'application/octet-stream',
+        fi.url || null,
+        fi.content || null,
+        fi.isDeleted ? 1 : 0,
+        fi.deletedAt || null,
+        fi.isRestricted ? 1 : 0,
+        fi.restrictionReason || null,
+        fi.downloadsCount || 0,
+        fi.createdAt
+      ]
+    )
+  }
+
+  for (const l of INITIAL_DOWNLOAD_LINKS) {
+    db.run(
+      `INSERT INTO download_links (id, user_id, target_type, target_id, title, token, password, include_password_in_url, expires_at, downloads_count, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        l.id,
+        l.userId,
+        l.targetType,
+        l.targetId,
+        l.title,
+        l.token,
+        l.password || null,
+        l.includePasswordInUrl ? 1 : 0,
+        l.expiresAt || null,
+        l.downloadsCount || 0,
+        l.createdAt
+      ]
+    )
+  }
+
+  for (const m of INITIAL_CHAT_MESSAGES) {
+    db.run(
+      `INSERT INTO chat_messages (id, sender_id, sender_name, sender_avatar, channel_id, text, is_moderated, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        m.id,
+        m.senderId,
+        m.senderName,
+        m.senderAvatar || '',
+        m.channelId || 'general',
+        m.text,
+        m.isModerated ? 1 : 0,
+        m.createdAt
+      ]
+    )
+  }
+
+  db.run(
+    `INSERT INTO emails (id, to_email, from_email, subject, type, body, token, action_url, is_read, sent_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      'welcome-email-1',
+      'jessica@ceutec.edu',
+      'CloudBox Security <seguridad@cloudbox.com>',
+      '¡Cuenta confirmada con éxito en CloudBox!',
+      'NOTIFICATION',
+      'Hola Jessica, tu cuenta ha sido verificada satisfactoriamente. Ya puedes disfrutar de 50 GB de almacenamiento seguro y compartir archivos mediante enlaces protegidos.',
+      null,
+      null,
+      0,
+      '2026-02-15T08:35:00.000Z'
+    ]
+  )
+
+  db.run(
+    `INSERT INTO settings (key, value) VALUES (?, ?)`,
+    ['current_user_id', JSON.stringify('user-jessica')]
+  )
+
+  db.run(
+    `INSERT INTO settings (key, value) VALUES (?, ?)`,
+    ['email_service_config', JSON.stringify({ serviceId: '', templateId: '', publicKey: '' })]
+  )
+
+  saveDatabase()
+}
+
+export const initDatabase = async () => {
+  if (db) return db
+  SQL = await initSqlJs()
+
+  if (fs.existsSync(dbPath)) {
+    const fileBuffer = fs.readFileSync(dbPath)
+    db = new SQL.Database(fileBuffer)
+  } else {
+    db = new SQL.Database()
+  }
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT UNIQUE NOT NULL,
+      password TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'user',
+      bio TEXT,
+      avatar TEXT,
+      plan TEXT NOT NULL DEFAULT 'free',
+      storage_limit INTEGER NOT NULL DEFAULT 5368709120,
+      is_verified INTEGER NOT NULL DEFAULT 0,
+      verification_token TEXT,
+      reset_token TEXT,
+      is_blocked INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS folders (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      parent_id TEXT,
+      color TEXT DEFAULT '#6366f1',
+      is_deleted INTEGER NOT NULL DEFAULT 0,
+      deleted_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS files (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      folder_id TEXT,
+      name TEXT NOT NULL,
+      size INTEGER NOT NULL DEFAULT 0,
+      type TEXT NOT NULL,
+      mime_type TEXT,
+      url TEXT,
+      content TEXT,
+      is_deleted INTEGER NOT NULL DEFAULT 0,
+      deleted_at TEXT,
+      is_restricted INTEGER NOT NULL DEFAULT 0,
+      restriction_reason TEXT,
+      downloads_count INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS download_links (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      target_type TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      token TEXT UNIQUE NOT NULL,
+      password TEXT,
+      include_password_in_url INTEGER NOT NULL DEFAULT 0,
+      expires_at TEXT,
+      downloads_count INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS chat_messages (
+      id TEXT PRIMARY KEY,
+      sender_id TEXT NOT NULL,
+      sender_name TEXT NOT NULL,
+      sender_avatar TEXT,
+      channel_id TEXT NOT NULL DEFAULT 'general',
+      text TEXT NOT NULL,
+      is_moderated INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS emails (
+      id TEXT PRIMARY KEY,
+      to_email TEXT NOT NULL,
+      from_email TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      type TEXT NOT NULL,
+      body TEXT NOT NULL,
+      token TEXT,
+      action_url TEXT,
+      is_read INTEGER NOT NULL DEFAULT 0,
+      sent_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT
+    );
+  `)
+
+  seedInitialData()
+  return db
+}
