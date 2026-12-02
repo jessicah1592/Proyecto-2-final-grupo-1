@@ -31,7 +31,7 @@ export const ResetPasswordModal = ({ isOpen, onClose, targetEmail, defaultToken,
     e => e.to?.toLowerCase() === email.toLowerCase().trim() && e.type === 'PASSWORD_RESET'
   )
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
 
@@ -46,7 +46,7 @@ export const ResetPasswordModal = ({ isOpen, onClose, targetEmail, defaultToken,
     }
 
     try {
-      resetPassword(email, token, newPassword)
+      await resetPassword(email, token, newPassword)
       setSuccess('Contraseña restablecida con éxito. Ya puedes iniciar sesión.')
       if (window.location.search.includes('reset=')) {
         window.history.replaceState({}, '', window.location.pathname)

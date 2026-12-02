@@ -35,7 +35,7 @@ export const EmailToast = () => {
             <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded ${
               isSent ? 'text-emerald-700 bg-emerald-50' : 'text-amber-700 bg-amber-50'
             }`}>
-              {isSent ? 'Enviado vía Resend' : 'Registro Resend'}
+              {isSent ? 'Enviado vía Gmail' : 'Aviso Gmail SMTP'}
             </span>
             <button
               onClick={dismissNotification}
@@ -111,8 +111,8 @@ export const EmailNotificationDrawer = ({ onConfirmToken, onResetToken }) => {
               <Mail className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="font-bold text-slate-800 text-base">Buzón y Registro Resend</h2>
-              <p className="text-xs text-slate-500">Correos de confirmación y enlaces de restablecimiento</p>
+              <h2 className="font-bold text-slate-800 text-base">Buzón y Registro de Correos</h2>
+              <p className="text-xs text-slate-500">Envíos reales vía Gmail SMTP (confirmación y restablecimiento)</p>
             </div>
           </div>
 
@@ -138,7 +138,7 @@ export const EmailNotificationDrawer = ({ onConfirmToken, onResetToken }) => {
                 <div className="bg-gradient-to-r from-indigo-600 to-indigo-700 px-5 py-3 text-white flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <ShieldCheck className="w-5 h-5 text-indigo-200" />
-                    <span className="font-bold text-sm">CloudBox Resend Mail</span>
+                    <span className="font-bold text-sm">CloudBox Gmail Mail</span>
                   </div>
                   <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-white/20">
                     {activeEmail.type}
@@ -283,7 +283,7 @@ export const EmailNotificationDrawer = ({ onConfirmToken, onResetToken }) => {
                 <div className="text-center py-16 text-slate-400">
                   <Mail className="w-12 h-12 mx-auto stroke-1 text-slate-300 mb-2" />
                   <p className="font-semibold text-sm">Bandeja vacía</p>
-                  <p className="text-xs">Los correos enviados vía Resend aparecerán aquí.</p>
+                  <p className="text-xs">Los correos enviados vía Gmail aparecerán aquí.</p>
                 </div>
               ) : (
                 emails.map(em => (
@@ -318,7 +318,7 @@ export const EmailNotificationDrawer = ({ onConfirmToken, onResetToken }) => {
                           ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                           : 'bg-amber-50 text-amber-700 border border-amber-200'
                       }`}>
-                        {em.deliveryStatus === 'sent' ? 'Resend OK' : 'Resend Info'}
+                        {em.deliveryStatus === 'sent' ? 'Gmail OK' : 'Gmail Info'}
                       </span>
                     </div>
                   </div>

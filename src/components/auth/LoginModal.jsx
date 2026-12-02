@@ -16,7 +16,7 @@ export const LoginModal = ({ isOpen, onClose, onOpenRegister, onOpenForgotPasswo
     setError('')
     setIsLoading(true)
     try {
-      login(email, password)
+      await login(email, password)
       onClose()
     } catch (err) {
       setError(err.message)
@@ -31,15 +31,18 @@ export const LoginModal = ({ isOpen, onClose, onOpenRegister, onOpenForgotPasswo
     }
   }
 
-  const handleQuickLogin = (demoEmail, demoPassword) => {
+  const handleQuickLogin = async (demoEmail, demoPassword) => {
     setEmail(demoEmail)
     setPassword(demoPassword)
     setError('')
+    setIsLoading(true)
     try {
-      login(demoEmail, demoPassword)
+      await login(demoEmail, demoPassword)
       onClose()
     } catch (err) {
       setError(err.message)
+    } finally {
+      setIsLoading(false)
     }
   }
 

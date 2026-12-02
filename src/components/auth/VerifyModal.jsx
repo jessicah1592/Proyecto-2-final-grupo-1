@@ -28,11 +28,11 @@ export const VerifyModal = ({ isOpen, onClose, targetEmail, defaultToken }) => {
     e => e.to?.toLowerCase() === email.toLowerCase().trim() && e.type === 'VERIFICATION'
   )
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
     try {
-      verifyAccount(email, code)
+      await verifyAccount(email, code)
       setSuccess('¡Cuenta confirmada exitosamente! Bienvenido a CloudBox.')
       if (window.location.search.includes('verify=')) {
         window.history.replaceState({}, '', window.location.pathname)
@@ -50,7 +50,7 @@ export const VerifyModal = ({ isOpen, onClose, targetEmail, defaultToken }) => {
     setIsResending(true)
     try {
       await resendVerificationEmail(email)
-      setSuccess('Se ha reenviado el correo de confirmación vía Resend.')
+      setSuccess('Se ha reenviado el correo de confirmación vía Gmail.')
       setTimeout(() => setSuccess(''), 4000)
     } catch (err) {
       setError(err.message)
@@ -77,7 +77,7 @@ export const VerifyModal = ({ isOpen, onClose, targetEmail, defaultToken }) => {
             </div>
             <div>
               <h2 className="text-lg font-bold text-slate-800">Confirmar Cuenta</h2>
-              <p className="text-xs text-slate-500">Validación de correo electrónico vía Resend</p>
+              <p className="text-xs text-slate-500">Validación de correo electrónico vía Gmail</p>
             </div>
           </div>
           <button
@@ -90,7 +90,7 @@ export const VerifyModal = ({ isOpen, onClose, targetEmail, defaultToken }) => {
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <p className="text-xs text-slate-600 leading-relaxed">
-            Hemos enviado un correo electrónico vía Resend a <span className="font-bold text-slate-800">{email}</span>. Revisa tu bandeja de entrada (o el registro de envíos) e ingresa el código de 6 dígitos o abre el enlace de confirmación.
+            Hemos enviado un correo electrónico vía Gmail a <span className="font-bold text-slate-800">{email}</span>. Revisa tu bandeja de entrada e ingresa el código de 6 dígitos o abre el enlace de confirmación.
           </p>
 
           {latestVerificationEmail?.deliveryNote && (
@@ -155,7 +155,7 @@ export const VerifyModal = ({ isOpen, onClose, targetEmail, defaultToken }) => {
               className="text-indigo-600 hover:text-indigo-800 font-bold flex items-center gap-1.5 bg-indigo-50 px-3 py-1.5 rounded-lg"
             >
               <Inbox className="w-3.5 h-3.5" />
-              <span>Ver Registro Resend</span>
+              <span>Ver Registro de Correos</span>
             </button>
           </div>
         </form>

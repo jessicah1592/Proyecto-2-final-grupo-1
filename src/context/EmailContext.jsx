@@ -33,6 +33,16 @@ export const EmailProvider = ({ children }) => {
     setLastNotification(null)
   }
 
+  const addEmailRecord = (emailRecord) => {
+    if (!emailRecord) return
+    setEmails(prev => [emailRecord, ...prev.filter(e => e.id !== emailRecord.id)])
+    setLastNotification(emailRecord)
+    if (notifyTimerRef.current) clearTimeout(notifyTimerRef.current)
+    notifyTimerRef.current = setTimeout(() => {
+      setLastNotification(null)
+    }, 10000)
+  }
+
   const openEmailInInbox = (emailObj) => {
     if (emailObj) {
       setActiveEmail(emailObj)
@@ -48,7 +58,6 @@ export const EmailProvider = ({ children }) => {
     const payload = {
       id: 'email_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
       to,
-      from: 'onboarding@resend.dev',
       subject,
       type,
       body,
@@ -58,33 +67,12 @@ export const EmailProvider = ({ children }) => {
       sentAt: new Date().toISOString()
     }
 
-    let savedEmail = payload
-    try {
-      savedEmail = await apiRequest('/send-email', {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      })
-    } catch (e) {
-      try {
-        savedEmail = await apiRequest('/emails', {
-          method: 'POST',
-          body: JSON.stringify({
-            ...payload,
-            deliveryStatus: 'error',
-            deliveryNote: 'Reinicia npm run dev para habilitar /api/send-email con Resend.'
-          })
-        })
-      } catch (err) {
-      }
-    }
+    const savedEmail = await apiRequest('/send-email', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    })
 
-    setEmails(prev => [savedEmail, ...prev])
-    setLastNotification(savedEmail)
-    if (notifyTimerRef.current) clearTimeout(notifyTimerRef.current)
-    notifyTimerRef.current = setTimeout(() => {
-      setLastNotification(null)
-    }, 10000)
-
+    addEmailRecord(savedEmail)
     return savedEmail
   }
 
@@ -131,6 +119,7 @@ export const EmailProvider = ({ children }) => {
         setIsInboxOpen,
         lastNotification,
         dismissNotification,
+        addEmailRecord,
         openEmailInInbox,
         sendEmail,
         markAsRead,

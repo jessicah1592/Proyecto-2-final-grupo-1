@@ -3,6 +3,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import express from 'express'
 import cors from 'cors'
+import nodemailer from 'nodemailer'
+import bcrypt from 'bcryptjs'
 import { initDatabase, queryAll, queryOne, runStatement, saveDatabase } from './db.js'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -67,22 +69,87 @@ const buildEmailHtml = ({ subject, body, token, actionUrl, type, originalRecipie
   `
 }
 
-const sendViaResend = async ({ apiKey, from, to, subject, html }) => {
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      from,
-      to: [to],
+const sendViaGmail = async ({ to, subject, html }) => {
+  const gmailUser = (process.env.GMAIL_USER || '').trim()
+  const gmailPass = (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '').trim()
+
+  if (!gmailUser || !gmailPass || gmailUser === 'tu_correo@gmail.com' || gmailPass.includes('xxxx')) {
+    return {
+      ok: false,
+      from: gmailUser || 'CloudBox Gmail',
+      note: 'Configura GMAIL_USER y GMAIL_APP_PASSWORD en el archivo .env para enviar correos reales vía Gmail.'
+    }
+  }
+
+  try {
+    const transporter = nodemailer.createTransport({
+      service: 'gmail',
+      auth: {
+        user: gmailUser,
+        pass: gmailPass
+      }
+    })
+
+    const info = await transporter.sendMail({
+      from: `CloudBox Security <${gmailUser}>`,
+      to,
       subject,
       html
     })
-  })
-  const data = await response.json().catch(() => ({}))
-  return { ok: response.ok, status: response.status, data }
+
+    return {
+      ok: true,
+      from: `CloudBox Security <${gmailUser}>`,
+      note: `Enviado vía Gmail SMTP (ID: ${info.messageId || 'ok'})`
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      from: `CloudBox Security <${gmailUser}>`,
+      note: err.message || 'Error al enviar el correo con Gmail SMTP.'
+    }
+  }
+}
+
+const dispatchAndStoreEmail = async ({ id, to, subject, type, body, token, actionUrl, sentAt }) => {
+  const html = buildEmailHtml({ subject, body, token, actionUrl, type })
+  const gmailResult = await sendViaGmail({ to, subject, html })
+
+  const record = {
+    id: id || `email_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+    to,
+    from: gmailResult.from,
+    subject,
+    type,
+    body,
+    token: token || null,
+    actionUrl: actionUrl || null,
+    deliveryStatus: gmailResult.ok ? 'sent' : 'error',
+    deliveryNote: gmailResult.note,
+    isRead: false,
+    sentAt: sentAt || new Date().toISOString()
+  }
+
+  runStatement(
+    `INSERT INTO emails (id, to_email, from_email, subject, type, body, token, action_url, delivery_status, delivery_note, is_read, sent_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      record.id,
+      record.to,
+      record.from,
+      record.subject,
+      record.type,
+      record.body,
+      record.token,
+      record.actionUrl,
+      record.deliveryStatus,
+      record.deliveryNote,
+      0,
+      record.sentAt
+    ]
+  )
+
+  return record
 }
 
 const app = express()
@@ -181,42 +248,214 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true, storage: 'sqlite' })
 })
 
-app.get('/api/users', (req, res) => {
-  const rows = queryAll('SELECT * FROM users')
-  res.json(rows.map(mapUser))
+const sanitizeUser = (u) => ({
+  id: u.id,
+  name: u.name,
+  email: u.email,
+  role: u.role,
+  bio: u.bio,
+  avatar: u.avatar,
+  plan: u.plan,
+  storageLimit: Number(u.storageLimit ?? u.storage_limit),
+  isVerified: Boolean(u.isVerified ?? u.is_verified),
+  isBlocked: Boolean(u.isBlocked ?? u.is_blocked),
+  createdAt: u.createdAt ?? u.created_at
 })
 
-app.post('/api/users', (req, res) => {
-  const u = req.body
+app.get('/api/users', (req, res) => {
+  const rows = queryAll('SELECT * FROM users')
+  res.json(rows.map(u => sanitizeUser(mapUser(u))))
+})
+
+app.post('/api/auth/register', async (req, res) => {
+  const { id, name, email, password, bio, avatar, origin } = req.body
+  const normalizedEmail = String(email || '').toLowerCase().trim()
+  const existing = queryOne('SELECT id FROM users WHERE LOWER(email) = LOWER(?)', [normalizedEmail])
+  if (existing) {
+    return res.status(400).json({ error: 'Ya existe una cuenta registrada con este correo electrónico.' })
+  }
+  if (!password || String(password).length < 6) {
+    return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres.' })
+  }
+
+  const hashedPassword = await bcrypt.hash(String(password), 10)
+  const verificationToken = Math.floor(100000 + Math.random() * 900000).toString()
+  const createdAt = new Date().toISOString()
+  const userId = id || `id_${Math.random().toString(36).substring(2, 9)}_${Date.now().toString(36)}`
+  const cleanName = String(name || '').trim()
+  const cleanBio = bio ? String(bio).trim() : 'Usuario activo de CloudBox.'
+  const cleanAvatar = avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80'
+
   runStatement(
     `INSERT INTO users (id, name, email, password, role, bio, avatar, plan, storage_limit, is_verified, verification_token, reset_token, is_blocked, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      u.id,
-      u.name,
-      u.email,
-      u.password,
-      u.role || 'user',
-      u.bio || '',
-      u.avatar || '',
-      u.plan || 'free',
-      u.storageLimit,
-      u.isVerified ? 1 : 0,
-      u.verificationToken || null,
-      u.resetToken || null,
-      u.isBlocked ? 1 : 0,
-      u.createdAt
+      userId,
+      cleanName,
+      normalizedEmail,
+      hashedPassword,
+      'user',
+      cleanBio,
+      cleanAvatar,
+      'free',
+      5368709120,
+      0,
+      verificationToken,
+      null,
+      0,
+      createdAt
     ]
   )
-  res.json(u)
+
+  const baseUrl = origin || 'http://localhost:3000'
+  const emailRecord = await dispatchAndStoreEmail({
+    to: normalizedEmail,
+    subject: 'Confirma tu cuenta de CloudBox',
+    type: 'VERIFICATION',
+    body: `Hola ${cleanName}, gracias por registrarte en CloudBox. Tu código de verificación es: ${verificationToken}. También puedes hacer clic en el enlace adjunto para activar tu cuenta y comenzar a subir archivos.`,
+    token: verificationToken,
+    actionUrl: `${baseUrl}?verify=${verificationToken}&email=${encodeURIComponent(normalizedEmail)}`
+  })
+
+  const createdRow = queryOne('SELECT * FROM users WHERE id = ?', [userId])
+  res.json({ user: sanitizeUser(mapUser(createdRow)), emailRecord })
 })
 
-app.patch('/api/users/:id', (req, res) => {
+app.post('/api/auth/verify', (req, res) => {
+  const { email, token } = req.body
+  const normalizedEmail = String(email || '').toLowerCase().trim()
+  const userRow = queryOne('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [normalizedEmail])
+  if (!userRow) {
+    return res.status(404).json({ error: 'Usuario no encontrado.' })
+  }
+  if (!userRow.verification_token || userRow.verification_token !== String(token || '').trim()) {
+    return res.status(400).json({ error: 'Código de confirmación inválido o expirado.' })
+  }
+
+  runStatement(
+    'UPDATE users SET is_verified = 1, verification_token = NULL WHERE id = ?',
+    [userRow.id]
+  )
+  runStatement(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+    ['current_user_id', JSON.stringify(userRow.id)]
+  )
+
+  const updatedRow = queryOne('SELECT * FROM users WHERE id = ?', [userRow.id])
+  res.json({ user: sanitizeUser(mapUser(updatedRow)) })
+})
+
+app.post('/api/auth/resend-verification', async (req, res) => {
+  const { email, origin } = req.body
+  const normalizedEmail = String(email || '').toLowerCase().trim()
+  const userRow = queryOne('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [normalizedEmail])
+  if (!userRow) {
+    return res.status(404).json({ error: 'Usuario no encontrado.' })
+  }
+
+  const newToken = Math.floor(100000 + Math.random() * 900000).toString()
+  runStatement('UPDATE users SET verification_token = ? WHERE id = ?', [newToken, userRow.id])
+
+  const baseUrl = origin || 'http://localhost:3000'
+  const emailRecord = await dispatchAndStoreEmail({
+    to: userRow.email,
+    subject: 'Nuevo código de confirmación CloudBox',
+    type: 'VERIFICATION',
+    body: `Hola ${userRow.name}, solicitaste reenviar tu confirmación de cuenta. Tu código es: ${newToken}.`,
+    token: newToken,
+    actionUrl: `${baseUrl}?verify=${newToken}&email=${encodeURIComponent(userRow.email)}`
+  })
+
+  res.json({ emailRecord })
+})
+
+app.post('/api/auth/login', async (req, res) => {
+  const { email, password } = req.body
+  const normalizedEmail = String(email || '').toLowerCase().trim()
+  const userRow = queryOne('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [normalizedEmail])
+  if (!userRow) {
+    return res.status(401).json({ error: 'Correo electrónico o contraseña incorrectos.' })
+  }
+
+  const passwordValid = await bcrypt.compare(String(password || ''), String(userRow.password || ''))
+  if (!passwordValid) {
+    return res.status(401).json({ error: 'Correo electrónico o contraseña incorrectos.' })
+  }
+
+  if (userRow.is_blocked) {
+    return res.status(403).json({ error: 'Esta cuenta ha sido bloqueada por el administrador. Contacta a soporte.' })
+  }
+
+  if (!userRow.is_verified) {
+    return res.status(403).json({
+      error: 'Debes confirmar tu cuenta por correo electrónico antes de ingresar.',
+      requiresVerification: true,
+      email: userRow.email
+    })
+  }
+
+  runStatement(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+    ['current_user_id', JSON.stringify(userRow.id)]
+  )
+
+  res.json({ user: sanitizeUser(mapUser(userRow)) })
+})
+
+app.post('/api/auth/forgot-password', async (req, res) => {
+  const { email, origin } = req.body
+  const normalizedEmail = String(email || '').toLowerCase().trim()
+  const userRow = queryOne('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [normalizedEmail])
+  if (!userRow) {
+    return res.status(404).json({ error: 'No existe ningún usuario registrado con ese correo.' })
+  }
+
+  const resetToken = Math.floor(100000 + Math.random() * 900000).toString()
+  runStatement('UPDATE users SET reset_token = ? WHERE id = ?', [resetToken, userRow.id])
+
+  const baseUrl = origin || 'http://localhost:3000'
+  const emailRecord = await dispatchAndStoreEmail({
+    to: userRow.email,
+    subject: 'Restablecimiento de contraseña CloudBox',
+    type: 'PASSWORD_RESET',
+    body: `Hola ${userRow.name}, recibimos una solicitud para restablecer tu contraseña. Tu código de seguridad es: ${resetToken}. Haz clic en el enlace de restablecimiento para ingresar tu nueva contraseña.`,
+    token: resetToken,
+    actionUrl: `${baseUrl}?reset=${resetToken}&email=${encodeURIComponent(userRow.email)}`
+  })
+
+  res.json({ emailRecord })
+})
+
+app.post('/api/auth/reset-password', async (req, res) => {
+  const { email, token, newPassword } = req.body
+  const normalizedEmail = String(email || '').toLowerCase().trim()
+  const userRow = queryOne('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [normalizedEmail])
+  if (!userRow) {
+    return res.status(404).json({ error: 'Usuario no encontrado.' })
+  }
+  if (!userRow.reset_token || userRow.reset_token !== String(token || '').trim()) {
+    return res.status(400).json({ error: 'Código de restablecimiento inválido o expirado.' })
+  }
+  if (!newPassword || String(newPassword).length < 6) {
+    return res.status(400).json({ error: 'La contraseña debe tener mínimo 6 caracteres.' })
+  }
+
+  const hashedPassword = await bcrypt.hash(String(newPassword), 10)
+  runStatement('UPDATE users SET password = ?, reset_token = NULL WHERE id = ?', [hashedPassword, userRow.id])
+
+  res.json({ ok: true })
+})
+
+app.patch('/api/users/:id', async (req, res) => {
   const { id } = req.params
   const existing = queryOne('SELECT * FROM users WHERE id = ?', [id])
   if (!existing) return res.status(404).json({ error: 'Usuario no encontrado' })
 
-  const mapped = { ...mapUser(existing), ...req.body }
+  const nextPassword = req.body.password
+    ? await bcrypt.hash(String(req.body.password), 10)
+    : existing.password
+
+  const mapped = { ...mapUser(existing), ...req.body, password: nextPassword }
   runStatement(
     `UPDATE users SET name = ?, email = ?, password = ?, role = ?, bio = ?, avatar = ?, plan = ?, storage_limit = ?, is_verified = ?, verification_token = ?, reset_token = ?, is_blocked = ? WHERE id = ?`,
     [
@@ -235,7 +474,7 @@ app.patch('/api/users/:id', (req, res) => {
       id
     ]
   )
-  res.json(mapped)
+  res.json(sanitizeUser(mapped))
 })
 
 app.get('/api/session', (req, res) => {
@@ -458,89 +697,7 @@ app.get('/api/emails', (req, res) => {
 })
 
 app.post('/api/send-email', async (req, res) => {
-  const { id, to, subject, type, body, token, actionUrl, sentAt } = req.body
-  const resendKey = process.env.RESEND_API_KEY
-  const resendFrom = process.env.RESEND_FROM || 'onboarding@resend.dev'
-
-  let deliveryStatus = 'error'
-  let deliveryNote = 'RESEND_API_KEY no configurada en .env'
-
-  if (resendKey) {
-    try {
-      const firstTry = await sendViaResend({
-        apiKey: resendKey,
-        from: resendFrom,
-        to,
-        subject,
-        html: buildEmailHtml({ subject, body, token, actionUrl, type })
-      })
-
-      if (firstTry.ok) {
-        deliveryStatus = 'sent'
-        deliveryNote = `Enviado vía Resend (ID: ${firstTry.data.id || 'ok'})`
-      } else if (firstTry.status === 403 && typeof firstTry.data?.message === 'string') {
-        const ownerMatch = firstTry.data.message.match(/\(([^()\s]+@[^()\s]+)\)/)
-        const fallbackTo = process.env.RESEND_TEST_TO || (ownerMatch ? ownerMatch[1] : 'delivered@resend.dev')
-        const fallbackSubject = `${subject} [${to}]`
-        const fallbackTry = await sendViaResend({
-          apiKey: resendKey,
-          from: resendFrom,
-          to: fallbackTo,
-          subject: fallbackSubject,
-          html: buildEmailHtml({ subject, body, token, actionUrl, type, originalRecipient: to })
-        })
-
-        if (fallbackTry.ok) {
-          deliveryStatus = 'sent'
-          deliveryNote = `Enviado vía Resend a ${fallbackTo} (modo prueba para ${to}, ID: ${fallbackTry.data.id || 'ok'})`
-        } else {
-          deliveryStatus = 'error'
-          deliveryNote = fallbackTry.data?.message || `Resend devolvió código ${fallbackTry.status}`
-        }
-      } else {
-        deliveryStatus = 'error'
-        deliveryNote = firstTry.data?.message || `Resend devolvió código ${firstTry.status}`
-      }
-    } catch (err) {
-      deliveryStatus = 'error'
-      deliveryNote = err.message || 'Error de conexión con Resend'
-    }
-  }
-
-  const record = {
-    id: id || `email_${Date.now()}`,
-    to,
-    from: resendFrom,
-    subject,
-    type,
-    body,
-    token: token || null,
-    actionUrl: actionUrl || null,
-    deliveryStatus,
-    deliveryNote,
-    isRead: false,
-    sentAt: sentAt || new Date().toISOString()
-  }
-
-  runStatement(
-    `INSERT INTO emails (id, to_email, from_email, subject, type, body, token, action_url, delivery_status, delivery_note, is_read, sent_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      record.id,
-      record.to,
-      record.from,
-      record.subject,
-      record.type,
-      record.body,
-      record.token,
-      record.actionUrl,
-      record.deliveryStatus,
-      record.deliveryNote,
-      0,
-      record.sentAt
-    ]
-  )
-
+  const record = await dispatchAndStoreEmail(req.body)
   res.json(record)
 })
 

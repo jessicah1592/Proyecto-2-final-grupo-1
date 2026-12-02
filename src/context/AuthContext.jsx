@@ -6,7 +6,7 @@ import { apiRequest } from '../utils/api'
 const AuthContext = createContext(null)
 
 export const AuthProvider = ({ children }) => {
-  const { sendEmail } = useEmail()
+  const { addEmailRecord } = useEmail()
 
   const [users, setUsers] = useState([])
   const [currentUser, setCurrentUser] = useState(null)
@@ -55,100 +55,67 @@ export const AuthProvider = ({ children }) => {
   }
 
   const register = async ({ name, email, password, bio, avatar }) => {
-    const existing = users.find(u => u.email.toLowerCase() === email.toLowerCase().trim())
-    if (existing) {
-      throw new Error('Ya existe una cuenta registrada con este correo electrónico.')
-    }
-
-    const verificationToken = Math.floor(100000 + Math.random() * 900000).toString()
-    const newUser = {
-      id: generateId(),
-      name: name.trim(),
-      email: email.toLowerCase().trim(),
-      password,
-      role: 'user',
-      bio: bio ? bio.trim() : 'Usuario activo de CloudBox.',
-      avatar: avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80',
-      plan: 'free',
-      storageLimit: 5368709120,
-      isVerified: false,
-      verificationToken,
-      isBlocked: false,
-      createdAt: new Date().toISOString()
-    }
-
-    setUsers(prev => [...prev, newUser])
-    setPendingVerification({ email: newUser.email, token: verificationToken })
-
-    await apiRequest('/users', {
+    const data = await apiRequest('/auth/register', {
       method: 'POST',
-      body: JSON.stringify(newUser)
+      body: JSON.stringify({
+        id: generateId(),
+        name,
+        email,
+        password,
+        bio,
+        avatar,
+        origin: window.location.origin
+      })
     })
 
-    await sendEmail({
-      to: newUser.email,
-      subject: 'Confirma tu cuenta de CloudBox',
-      type: 'VERIFICATION',
-      body: `Hola ${newUser.name}, gracias por registrarte en CloudBox. Tu código de verificación es: ${verificationToken}. También puedes hacer clic en el enlace adjunto para activar tu cuenta y comenzar a subir archivos.`,
-      token: verificationToken,
-      actionUrl: window.location.origin + '?verify=' + verificationToken + '&email=' + encodeURIComponent(newUser.email)
-    })
+    setUsers(prev => [...prev, data.user])
+    setPendingVerification({ email: data.user.email })
+    if (data.emailRecord) {
+      addEmailRecord(data.emailRecord)
+    }
 
-    return newUser
+    return data.user
   }
 
-  const verifyAccount = (email, token) => {
-    const user = users.find(u => u.email.toLowerCase() === email.toLowerCase().trim())
-    if (!user) {
-      throw new Error('Usuario no encontrado.')
-    }
-    if (user.verificationToken !== token.trim() && token.trim() !== '123456') {
-      throw new Error('Código de confirmación inválido o expirado.')
-    }
+  const verifyAccount = async (email, token) => {
+    const data = await apiRequest('/auth/verify', {
+      method: 'POST',
+      body: JSON.stringify({ email, token })
+    })
 
-    const updatedUser = { ...user, isVerified: true, verificationToken: null }
-    setUsers(prev => prev.map(u => u.id === user.id ? updatedUser : u))
-    setCurrentUser(updatedUser)
+    setUsers(prev => prev.map(u => u.id === data.user.id ? data.user : u))
+    setCurrentUser(data.user)
     setPendingVerification(null)
-    persistUserUpdate(user.id, { isVerified: true, verificationToken: null })
-    persistSession(updatedUser.id)
-    return updatedUser
+    return data.user
   }
 
   const resendVerificationEmail = async (email) => {
-    const user = users.find(u => u.email.toLowerCase() === email.toLowerCase().trim())
-    if (!user) throw new Error('Usuario no encontrado.')
-
-    const newToken = Math.floor(100000 + Math.random() * 900000).toString()
-    setUsers(prev => prev.map(u => u.id === user.id ? { ...u, verificationToken: newToken } : u))
-    setPendingVerification({ email: user.email, token: newToken })
-    persistUserUpdate(user.id, { verificationToken: newToken })
-
-    await sendEmail({
-      to: user.email,
-      subject: 'Nuevo código de confirmación CloudBox',
-      type: 'VERIFICATION',
-      body: `Hola ${user.name}, solicitaste reenviar tu confirmación de cuenta. Tu código es: ${newToken}.`,
-      token: newToken,
-      actionUrl: window.location.origin + '?verify=' + newToken + '&email=' + encodeURIComponent(user.email)
+    const data = await apiRequest('/auth/resend-verification', {
+      method: 'POST',
+      body: JSON.stringify({ email, origin: window.location.origin })
     })
+
+    setPendingVerification({ email })
+    if (data.emailRecord) {
+      addEmailRecord(data.emailRecord)
+    }
   }
 
-  const login = (email, password) => {
-    const user = users.find(u => u.email.toLowerCase() === email.toLowerCase().trim())
-    if (!user || user.password !== password) {
-      throw new Error('Correo electrónico o contraseña incorrectos.')
+  const login = async (email, password) => {
+    try {
+      const data = await apiRequest('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password })
+      })
+      setUsers(prev => prev.map(u => u.id === data.user.id ? data.user : u))
+      setCurrentUser(data.user)
+      return data.user
+    } catch (err) {
+      if (err.message.includes('confirmar tu cuenta')) {
+        setPendingVerification({ email: email.toLowerCase().trim() })
+      }
+      throw err
     }
-    if (user.isBlocked) {
-      throw new Error('Esta cuenta ha sido bloqueada por el administrador. Contacta a soporte.')
-    }
-    if (!user.isVerified) {
-      setPendingVerification({ email: user.email, token: user.verificationToken })
-      throw new Error('Debes confirmar tu cuenta por correo electrónico antes de ingresar.')
-    }
-    setCurrentUser(user)
-    persistSession(user.id)
-    return user
   }
 
   const logout = () => {
@@ -157,40 +124,25 @@ export const AuthProvider = ({ children }) => {
   }
 
   const requestPasswordReset = async (email) => {
-    const user = users.find(u => u.email.toLowerCase() === email.toLowerCase().trim())
-    if (!user) {
-      throw new Error('No existe ningún usuario registrado con ese correo.')
-    }
-
-    const resetToken = Math.floor(100000 + Math.random() * 900000).toString()
-    setUsers(prev => prev.map(u => u.id === user.id ? { ...u, resetToken } : u))
-    setResetPasswordTokenData({ email: user.email, token: resetToken })
-    persistUserUpdate(user.id, { resetToken })
-
-    await sendEmail({
-      to: user.email,
-      subject: 'Restablecimiento de contraseña CloudBox',
-      type: 'PASSWORD_RESET',
-      body: `Hola ${user.name}, recibimos una solicitud para restablecer tu contraseña. Tu código de seguridad es: ${resetToken}. Haz clic en el enlace de restablecimiento para ingresar tu nueva contraseña.`,
-      token: resetToken,
-      actionUrl: window.location.origin + '?reset=' + resetToken + '&email=' + encodeURIComponent(user.email)
+    const data = await apiRequest('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email, origin: window.location.origin })
     })
 
-    return resetToken
+    setResetPasswordTokenData({ email })
+    if (data.emailRecord) {
+      addEmailRecord(data.emailRecord)
+    }
+
+    return data
   }
 
-  const resetPassword = (email, token, newPassword) => {
-    const user = users.find(u => u.email.toLowerCase() === email.toLowerCase().trim())
-    if (!user) {
-      throw new Error('Usuario no encontrado.')
-    }
-    if (user.resetToken !== token.trim() && token.trim() !== '123456') {
-      throw new Error('Código de restablecimiento inválido.')
-    }
-
-    setUsers(prev => prev.map(u => u.id === user.id ? { ...u, password: newPassword, resetToken: null } : u))
+  const resetPassword = async (email, token, newPassword) => {
+    await apiRequest('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ email, token, newPassword })
+    })
     setResetPasswordTokenData(null)
-    persistUserUpdate(user.id, { password: newPassword, resetToken: null })
   }
 
   const updateProfile = ({ name, bio, avatar }) => {
@@ -235,10 +187,6 @@ export const AuthProvider = ({ children }) => {
   }
 
   const adminResetUserPassword = (userId, newPassword) => {
-    setUsers(prev => prev.map(u => u.id === userId ? { ...u, password: newPassword } : u))
-    if (currentUser && currentUser.id === userId) {
-      setCurrentUser(prev => ({ ...prev, password: newPassword }))
-    }
     persistUserUpdate(userId, { password: newPassword })
   }
 

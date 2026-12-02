@@ -9,7 +9,15 @@ export const apiRequest = async (path, options = {}) => {
 
   if (!response.ok) {
     const text = await response.text()
-    throw new Error(text || `Error HTTP ${response.status}`)
+    let message = text || `Error HTTP ${response.status}`
+    try {
+      const parsed = JSON.parse(text)
+      if (parsed?.error) message = parsed.error
+    } catch (e) {
+    }
+    const err = new Error(message)
+    err.status = response.status
+    throw err
   }
 
   return response.json()

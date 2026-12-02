@@ -56,7 +56,7 @@ export const ForgotPasswordModal = ({ isOpen, onClose, onOpenLogin, onOpenResetP
         <div className="p-6 border-b border-slate-100 flex items-center justify-between">
           <div>
             <h2 className="text-xl font-bold text-slate-800">Recuperar Contraseña</h2>
-            <p className="text-xs text-slate-500">Enviaremos un enlace de restablecimiento vía Resend</p>
+            <p className="text-xs text-slate-500">Enviaremos un enlace de restablecimiento vía Gmail</p>
           </div>
           <button
             onClick={onClose}
@@ -82,7 +82,7 @@ export const ForgotPasswordModal = ({ isOpen, onClose, onOpenLogin, onOpenResetP
                   <span>¡Correo de recuperación enviado!</span>
                 </div>
                 <p className="leading-relaxed">
-                  Hemos despachado el enlace de restablecimiento y código de seguridad a <span className="font-bold">{email}</span> vía Resend. Revisa tu bandeja de entrada o el registro de envíos.
+                  Hemos despachado el enlace de restablecimiento y código de seguridad a <span className="font-bold">{email}</span> vía Gmail. Revisa tu bandeja de entrada o el registro de envíos.
                 </p>
                 {latestResetEmail?.deliveryNote && (
                   <p className="text-[11px] font-medium pt-1 border-t border-emerald-200/70">
@@ -97,7 +97,7 @@ export const ForgotPasswordModal = ({ isOpen, onClose, onOpenLogin, onOpenResetP
                 className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-sm shadow-md shadow-indigo-200 flex items-center justify-center gap-2 transition-all"
               >
                 <Inbox className="w-4 h-4" />
-                <span>Ver Registro de Envío Resend</span>
+                <span>Ver Registro de Correos</span>
               </button>
 
               <button
@@ -136,7 +136,7 @@ export const ForgotPasswordModal = ({ isOpen, onClose, onOpenLogin, onOpenResetP
                 disabled={isLoading}
                 className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-sm shadow-md shadow-indigo-200 flex items-center justify-center gap-2 transition-all"
               >
-                {isLoading ? 'Enviando vía Resend...' : 'Enviar Enlace de Restablecimiento'}
+                {isLoading ? 'Enviando vía Gmail...' : 'Enviar Enlace de Restablecimiento'}
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>

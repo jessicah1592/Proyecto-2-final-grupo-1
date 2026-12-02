@@ -131,9 +131,9 @@ const AppContent = () => {
     setIsResetPasswordOpen(true)
   }
 
-  const handleConfirmTokenFromEmail = (email, token) => {
+  const handleConfirmTokenFromEmail = async (email, token) => {
     try {
-      verifyAccount(email, token)
+      await verifyAccount(email, token)
       setIsVerifyOpen(false)
       if (window.location.search.includes('verify=')) {
         window.history.replaceState({}, '', window.location.pathname)
@@ -251,9 +251,8 @@ const AppContent = () => {
                       return (
                         <div
                           key={plan.id}
-                          className={`bg-white rounded-3xl p-6 border-2 transition-all flex flex-col justify-between ${
-                            plan.popular ? 'border-indigo-600 shadow-lg' : isCurrent ? 'border-emerald-500' : 'border-slate-200'
-                          }`}
+                          className={`bg-white rounded-3xl p-6 border-2 transition-all flex flex-col justify-between ${plan.popular ? 'border-indigo-600 shadow-lg' : isCurrent ? 'border-emerald-500' : 'border-slate-200'
+                            }`}
                         >
                           <div>
                             <span className="text-xs uppercase font-bold text-slate-400 block">{plan.name}</span>
@@ -277,11 +276,10 @@ const AppContent = () => {
                           <button
                             disabled={isCurrent}
                             onClick={() => setPlanToPay(plan)}
-                            className={`w-full py-2.5 rounded-xl font-bold text-xs transition-colors ${
-                              isCurrent
-                                ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                                : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-md'
-                            }`}
+                            className={`w-full py-2.5 rounded-xl font-bold text-xs transition-colors ${isCurrent
+                              ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                              : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-md'
+                              }`}
                           >
                             {isCurrent ? 'Plan Actual' : `Elegir ${plan.name}`}
                           </button>

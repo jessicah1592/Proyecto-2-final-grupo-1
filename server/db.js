@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import initSqlJs from 'sql.js'
+import bcrypt from 'bcryptjs'
 import {
   INITIAL_USERS,
   INITIAL_FOLDERS,
@@ -55,6 +56,7 @@ const seedInitialData = () => {
   if (existingUsers && existingUsers.count > 0) return
 
   for (const u of INITIAL_USERS) {
+    const hashedPassword = bcrypt.hashSync(u.password, 10)
     db.run(
       `INSERT INTO users (id, name, email, password, role, bio, avatar, plan, storage_limit, is_verified, verification_token, reset_token, is_blocked, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -62,7 +64,7 @@ const seedInitialData = () => {
         u.id,
         u.name,
         u.email,
-        u.password,
+        hashedPassword,
         u.role,
         u.bio || '',
         u.avatar || '',
@@ -298,6 +300,18 @@ export const initDatabase = async () => {
   }
 
   seedInitialData()
+  const usersToHash = queryAll('SELECT id, password FROM users')
+  let migratedPasswords = false
+  for (const row of usersToHash) {
+    if (row.password && !String(row.password).startsWith('$2')) {
+      const hashed = bcrypt.hashSync(String(row.password), 10)
+      db.run('UPDATE users SET password = ? WHERE id = ?', [hashed, row.id])
+      migratedPasswords = true
+    }
+  }
+  if (migratedPasswords) {
+    saveDatabase()
+  }
   runStatement(
     `UPDATE files SET url = ?, size = ? WHERE url LIKE '%commondatastorage.googleapis.com%ForBiggerBlazes.mp4%'`,
     ['https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4', 1128375]
