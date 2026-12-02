@@ -5,7 +5,7 @@ import { FileProvider, useFiles } from './context/FileContext'
 import { ChatProvider } from './context/ChatContext'
 import { Navbar } from './components/layout/Navbar'
 import { Sidebar } from './components/layout/Sidebar'
-import { EmailNotificationDrawer } from './components/layout/EmailNotificationDrawer'
+import { EmailNotificationDrawer, EmailToast } from './components/layout/EmailNotificationDrawer'
 import { FileList } from './components/files/FileList'
 import { TrashView } from './components/trash/TrashView'
 import { StatsDashboard } from './components/stats/StatsDashboard'
@@ -134,6 +134,10 @@ const AppContent = () => {
   const handleConfirmTokenFromEmail = (email, token) => {
     try {
       verifyAccount(email, token)
+      setIsVerifyOpen(false)
+      if (window.location.search.includes('verify=')) {
+        window.history.replaceState({}, '', window.location.pathname)
+      }
       alert(`¡Cuenta (${email}) confirmada exitosamente! Ya puedes utilizar la plataforma.`)
     } catch (e) {
       handleOpenVerifyModal(email, token)
@@ -297,6 +301,8 @@ const AppContent = () => {
       </div>
 
       <ChatDrawer />
+
+      <EmailToast />
 
       <EmailNotificationDrawer
         onConfirmToken={handleConfirmTokenFromEmail}

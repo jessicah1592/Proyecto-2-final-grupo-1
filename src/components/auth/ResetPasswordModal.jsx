@@ -1,9 +1,12 @@
 import React, { useState, useEffect } from 'react'
-import { X, Lock, CheckCircle2, AlertCircle, KeyRound } from 'lucide-react'
+import { X, Lock, CheckCircle2, AlertCircle, KeyRound, Inbox } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
+import { useEmail } from '../../context/EmailContext'
 
 export const ResetPasswordModal = ({ isOpen, onClose, targetEmail, defaultToken, onOpenLogin }) => {
   const { resetPassword } = useAuth()
+  const { emails, openEmailInInbox, setIsInboxOpen } = useEmail()
+
   const [email, setEmail] = useState(targetEmail || '')
   const [token, setToken] = useState(defaultToken || '')
   const [newPassword, setNewPassword] = useState('')
@@ -12,11 +15,21 @@ export const ResetPasswordModal = ({ isOpen, onClose, targetEmail, defaultToken,
   const [success, setSuccess] = useState('')
 
   useEffect(() => {
-    if (targetEmail) setEmail(targetEmail)
-    if (defaultToken) setToken(defaultToken)
-  }, [targetEmail, defaultToken])
+    if (isOpen) {
+      setEmail(targetEmail || '')
+      setToken(defaultToken || '')
+      setNewPassword('')
+      setConfirmPassword('')
+      setError('')
+      setSuccess('')
+    }
+  }, [isOpen, targetEmail, defaultToken])
 
   if (!isOpen) return null
+
+  const latestResetEmail = emails.find(
+    e => e.to?.toLowerCase() === email.toLowerCase().trim() && e.type === 'PASSWORD_RESET'
+  )
 
   const handleSubmit = (e) => {
     e.preventDefault()
@@ -35,6 +48,9 @@ export const ResetPasswordModal = ({ isOpen, onClose, targetEmail, defaultToken,
     try {
       resetPassword(email, token, newPassword)
       setSuccess('Contraseña restablecida con éxito. Ya puedes iniciar sesión.')
+      if (window.location.search.includes('reset=')) {
+        window.history.replaceState({}, '', window.location.pathname)
+      }
       setTimeout(() => {
         onClose()
         if (onOpenLogin) onOpenLogin()
@@ -92,7 +108,17 @@ export const ResetPasswordModal = ({ isOpen, onClose, targetEmail, defaultToken,
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-700">Código de Seguridad (Enviado al correo)</label>
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-slate-700">Código de Seguridad (Enviado al correo)</label>
+              <button
+                type="button"
+                onClick={() => latestResetEmail ? openEmailInInbox(latestResetEmail) : setIsInboxOpen(true)}
+                className="text-[11px] text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1"
+              >
+                <Inbox className="w-3 h-3" />
+                <span>Ver correo</span>
+              </button>
+            </div>
             <input
               type="text"
               required

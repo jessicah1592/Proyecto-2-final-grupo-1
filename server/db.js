@@ -277,6 +277,8 @@ export const initDatabase = async () => {
       body TEXT NOT NULL,
       token TEXT,
       action_url TEXT,
+      delivery_status TEXT NOT NULL DEFAULT 'sent',
+      delivery_note TEXT,
       is_read INTEGER NOT NULL DEFAULT 0,
       sent_at TEXT NOT NULL
     );
@@ -286,6 +288,14 @@ export const initDatabase = async () => {
       value TEXT
     );
   `)
+
+  const emailCols = queryAll('PRAGMA table_info(emails)').map(c => c.name)
+  if (!emailCols.includes('delivery_status')) {
+    db.run(`ALTER TABLE emails ADD COLUMN delivery_status TEXT NOT NULL DEFAULT 'sent'`)
+  }
+  if (!emailCols.includes('delivery_note')) {
+    db.run(`ALTER TABLE emails ADD COLUMN delivery_note TEXT`)
+  }
 
   seedInitialData()
   runStatement(

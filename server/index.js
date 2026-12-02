@@ -1,6 +1,89 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import express from 'express'
 import cors from 'cors'
 import { initDatabase, queryAll, queryOne, runStatement, saveDatabase } from './db.js'
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
+
+const loadEnvFile = () => {
+  const envPath = path.resolve(__dirname, '..', '.env')
+  if (!fs.existsSync(envPath)) return
+  const lines = fs.readFileSync(envPath, 'utf-8').split(/\r?\n/)
+  for (const line of lines) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const eqIndex = trimmed.indexOf('=')
+    if (eqIndex === -1) continue
+    const key = trimmed.slice(0, eqIndex).trim()
+    let val = trimmed.slice(eqIndex + 1).trim()
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1)
+    }
+    if (!process.env[key]) {
+      process.env[key] = val
+    }
+  }
+}
+
+loadEnvFile()
+
+const escapeHtml = (value) =>
+  String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+
+const buildEmailHtml = ({ subject, body, token, actionUrl, type, originalRecipient }) => {
+  const actionLabel = type === 'PASSWORD_RESET' ? 'Restablecer Contraseña' : 'Confirmar Mi Cuenta'
+  return `
+    <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;background:#f8fafc;border-radius:16px;">
+      <div style="background:#4f46e5;color:#ffffff;padding:20px 24px;border-radius:12px 12px 0 0;">
+        <h2 style="margin:0;font-size:20px;">CloudBox Security</h2>
+        <p style="margin:4px 0 0;font-size:12px;opacity:0.9;">${escapeHtml(subject)}</p>
+      </div>
+      <div style="background:#ffffff;padding:24px;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 12px 12px;">
+        ${originalRecipient ? `<p style="background:#eef2ff;color:#3730a3;padding:8px 12px;border-radius:8px;font-size:12px;margin-top:0;"><strong>Cuenta de prueba registrada:</strong> ${escapeHtml(originalRecipient)}</p>` : ''}
+        <p style="color:#334155;font-size:14px;line-height:1.6;margin-top:0;">${escapeHtml(body)}</p>
+        ${token ? `
+          <div style="margin:20px 0;padding:16px;background:#eef2ff;border:1px solid #c7d2fe;border-radius:10px;text-align:center;">
+            <span style="display:block;font-size:11px;color:#4f46e5;font-weight:bold;text-transform:uppercase;">Código de verificación</span>
+            <strong style="font-size:28px;letter-spacing:6px;color:#312e81;font-family:monospace;">${escapeHtml(token)}</strong>
+          </div>
+        ` : ''}
+        ${actionUrl ? `
+          <div style="text-align:center;margin:24px 0 12px;">
+            <a href="${escapeHtml(actionUrl)}" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;font-weight:bold;font-size:14px;padding:12px 24px;border-radius:10px;">
+              ${actionLabel}
+            </a>
+          </div>
+          <p style="color:#64748b;font-size:11px;word-break:break-all;">Si el botón no funciona, copia este enlace en tu navegador:<br/>${escapeHtml(actionUrl)}</p>
+        ` : ''}
+      </div>
+    </div>
+  `
+}
+
+const sendViaResend = async ({ apiKey, from, to, subject, html }) => {
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      from,
+      to: [to],
+      subject,
+      html
+    })
+  })
+  const data = await response.json().catch(() => ({}))
+  return { ok: response.ok, status: response.status, data }
+}
 
 const app = express()
 const port = process.env.PORT || 5000
@@ -88,6 +171,8 @@ const mapEmail = (e) => ({
   body: e.body,
   token: e.token,
   actionUrl: e.action_url,
+  deliveryStatus: e.delivery_status || 'sent',
+  deliveryNote: e.delivery_note || null,
   isRead: Boolean(e.is_read),
   sentAt: e.sent_at
 })
@@ -372,11 +457,98 @@ app.get('/api/emails', (req, res) => {
   res.json(rows.map(mapEmail))
 })
 
+app.post('/api/send-email', async (req, res) => {
+  const { id, to, subject, type, body, token, actionUrl, sentAt } = req.body
+  const resendKey = process.env.RESEND_API_KEY
+  const resendFrom = process.env.RESEND_FROM || 'onboarding@resend.dev'
+
+  let deliveryStatus = 'error'
+  let deliveryNote = 'RESEND_API_KEY no configurada en .env'
+
+  if (resendKey) {
+    try {
+      const firstTry = await sendViaResend({
+        apiKey: resendKey,
+        from: resendFrom,
+        to,
+        subject,
+        html: buildEmailHtml({ subject, body, token, actionUrl, type })
+      })
+
+      if (firstTry.ok) {
+        deliveryStatus = 'sent'
+        deliveryNote = `Enviado vía Resend (ID: ${firstTry.data.id || 'ok'})`
+      } else if (firstTry.status === 403 && typeof firstTry.data?.message === 'string') {
+        const ownerMatch = firstTry.data.message.match(/\(([^()\s]+@[^()\s]+)\)/)
+        const fallbackTo = process.env.RESEND_TEST_TO || (ownerMatch ? ownerMatch[1] : 'delivered@resend.dev')
+        const fallbackSubject = `${subject} [${to}]`
+        const fallbackTry = await sendViaResend({
+          apiKey: resendKey,
+          from: resendFrom,
+          to: fallbackTo,
+          subject: fallbackSubject,
+          html: buildEmailHtml({ subject, body, token, actionUrl, type, originalRecipient: to })
+        })
+
+        if (fallbackTry.ok) {
+          deliveryStatus = 'sent'
+          deliveryNote = `Enviado vía Resend a ${fallbackTo} (modo prueba para ${to}, ID: ${fallbackTry.data.id || 'ok'})`
+        } else {
+          deliveryStatus = 'error'
+          deliveryNote = fallbackTry.data?.message || `Resend devolvió código ${fallbackTry.status}`
+        }
+      } else {
+        deliveryStatus = 'error'
+        deliveryNote = firstTry.data?.message || `Resend devolvió código ${firstTry.status}`
+      }
+    } catch (err) {
+      deliveryStatus = 'error'
+      deliveryNote = err.message || 'Error de conexión con Resend'
+    }
+  }
+
+  const record = {
+    id: id || `email_${Date.now()}`,
+    to,
+    from: resendFrom,
+    subject,
+    type,
+    body,
+    token: token || null,
+    actionUrl: actionUrl || null,
+    deliveryStatus,
+    deliveryNote,
+    isRead: false,
+    sentAt: sentAt || new Date().toISOString()
+  }
+
+  runStatement(
+    `INSERT INTO emails (id, to_email, from_email, subject, type, body, token, action_url, delivery_status, delivery_note, is_read, sent_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      record.id,
+      record.to,
+      record.from,
+      record.subject,
+      record.type,
+      record.body,
+      record.token,
+      record.actionUrl,
+      record.deliveryStatus,
+      record.deliveryNote,
+      0,
+      record.sentAt
+    ]
+  )
+
+  res.json(record)
+})
+
 app.post('/api/emails', (req, res) => {
   const e = req.body
   runStatement(
-    `INSERT INTO emails (id, to_email, from_email, subject, type, body, token, action_url, is_read, sent_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO emails (id, to_email, from_email, subject, type, body, token, action_url, delivery_status, delivery_note, is_read, sent_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       e.id,
       e.to,
@@ -386,6 +558,8 @@ app.post('/api/emails', (req, res) => {
       e.body,
       e.token || null,
       e.actionUrl || null,
+      e.deliveryStatus || 'sent',
+      e.deliveryNote || null,
       e.isRead ? 1 : 0,
       e.sentAt
     ]

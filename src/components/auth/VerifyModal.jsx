@@ -5,7 +5,7 @@ import { useEmail } from '../../context/EmailContext'
 
 export const VerifyModal = ({ isOpen, onClose, targetEmail, defaultToken }) => {
   const { verifyAccount, resendVerificationEmail } = useAuth()
-  const { setIsInboxOpen } = useEmail()
+  const { emails, openEmailInInbox, setIsInboxOpen } = useEmail()
 
   const [email, setEmail] = useState(targetEmail || '')
   const [code, setCode] = useState(defaultToken || '')
@@ -14,11 +14,19 @@ export const VerifyModal = ({ isOpen, onClose, targetEmail, defaultToken }) => {
   const [isResending, setIsResending] = useState(false)
 
   useEffect(() => {
-    if (targetEmail) setEmail(targetEmail)
-    if (defaultToken) setCode(defaultToken)
-  }, [targetEmail, defaultToken])
+    if (isOpen) {
+      setEmail(targetEmail || '')
+      setCode(defaultToken || '')
+      setError('')
+      setSuccess('')
+    }
+  }, [isOpen, targetEmail, defaultToken])
 
   if (!isOpen) return null
+
+  const latestVerificationEmail = emails.find(
+    e => e.to?.toLowerCase() === email.toLowerCase().trim() && e.type === 'VERIFICATION'
+  )
 
   const handleSubmit = (e) => {
     e.preventDefault()
@@ -26,6 +34,9 @@ export const VerifyModal = ({ isOpen, onClose, targetEmail, defaultToken }) => {
     try {
       verifyAccount(email, code)
       setSuccess('¡Cuenta confirmada exitosamente! Bienvenido a CloudBox.')
+      if (window.location.search.includes('verify=')) {
+        window.history.replaceState({}, '', window.location.pathname)
+      }
       setTimeout(() => {
         onClose()
       }, 1500)
@@ -39,12 +50,20 @@ export const VerifyModal = ({ isOpen, onClose, targetEmail, defaultToken }) => {
     setIsResending(true)
     try {
       await resendVerificationEmail(email)
-      setSuccess('Se ha enviado un nuevo código de confirmación a tu correo.')
+      setSuccess('Se ha reenviado el correo de confirmación vía Resend.')
       setTimeout(() => setSuccess(''), 4000)
     } catch (err) {
       setError(err.message)
     } finally {
       setIsResending(false)
+    }
+  }
+
+  const handleOpenInbox = () => {
+    if (latestVerificationEmail) {
+      openEmailInInbox(latestVerificationEmail)
+    } else {
+      setIsInboxOpen(true)
     }
   }
 
@@ -58,7 +77,7 @@ export const VerifyModal = ({ isOpen, onClose, targetEmail, defaultToken }) => {
             </div>
             <div>
               <h2 className="text-lg font-bold text-slate-800">Confirmar Cuenta</h2>
-              <p className="text-xs text-slate-500">Validación de correo electrónico</p>
+              <p className="text-xs text-slate-500">Validación de correo electrónico vía Resend</p>
             </div>
           </div>
           <button
@@ -71,8 +90,18 @@ export const VerifyModal = ({ isOpen, onClose, targetEmail, defaultToken }) => {
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <p className="text-xs text-slate-600 leading-relaxed">
-            Hemos enviado un correo de confirmación a <span className="font-bold text-slate-800">{email}</span>. Ingresa el código de 6 dígitos para activar tu cuenta.
+            Hemos enviado un correo electrónico vía Resend a <span className="font-bold text-slate-800">{email}</span>. Revisa tu bandeja de entrada (o el registro de envíos) e ingresa el código de 6 dígitos o abre el enlace de confirmación.
           </p>
+
+          {latestVerificationEmail?.deliveryNote && (
+            <div className={`p-2.5 rounded-xl text-[11px] border ${
+              latestVerificationEmail.deliveryStatus === 'sent'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                : 'bg-amber-50 border-amber-200 text-amber-800'
+            }`}>
+              {latestVerificationEmail.deliveryNote}
+            </div>
+          )}
 
           {error && (
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2.5 text-xs text-rose-700">
@@ -96,7 +125,7 @@ export const VerifyModal = ({ isOpen, onClose, targetEmail, defaultToken }) => {
               maxLength={6}
               value={code}
               onChange={e => setCode(e.target.value)}
-              placeholder="123456"
+              placeholder="000000"
               className="w-full py-3 text-center font-mono text-2xl tracking-widest bg-slate-50 border border-slate-200 rounded-xl outline-none focus:border-emerald-500 focus:bg-white"
             />
           </div>
@@ -122,11 +151,11 @@ export const VerifyModal = ({ isOpen, onClose, targetEmail, defaultToken }) => {
 
             <button
               type="button"
-              onClick={() => setIsInboxOpen(true)}
-              className="text-indigo-600 hover:text-indigo-800 font-bold flex items-center gap-1 bg-indigo-50 px-2.5 py-1 rounded-lg"
+              onClick={handleOpenInbox}
+              className="text-indigo-600 hover:text-indigo-800 font-bold flex items-center gap-1.5 bg-indigo-50 px-3 py-1.5 rounded-lg"
             >
               <Inbox className="w-3.5 h-3.5" />
-              <span>Ver en Buzón de Correos</span>
+              <span>Ver Registro Resend</span>
             </button>
           </div>
         </form>
