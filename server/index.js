@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -111,9 +112,39 @@ const sendViaGmail = async ({ to, subject, html }) => {
   }
 }
 
-const dispatchAndStoreEmail = async ({ id, to, subject, type, body, token, actionUrl, sentAt }) => {
+const GENERIC_FORGOT_PASSWORD_MESSAGE =
+  'Si el correo electrónico está registrado en nuestra plataforma, recibirás un enlace para restablecer tu contraseña en unos minutos.'
+
+const hashResetToken = (rawToken) =>
+  crypto.createHash('sha256').update(String(rawToken || '').trim()).digest('hex')
+
+const resolveFrontendBaseUrl = (origin) => {
+  const configured = (process.env.FRONTEND_URL || '').trim()
+  const fallback = (origin || '').trim() || 'http://localhost:3000'
+  return (configured || fallback).replace(/\/+$/, '')
+}
+
+const dispatchAndStoreEmail = async ({
+  id,
+  to,
+  subject,
+  type,
+  body,
+  token,
+  actionUrl,
+  sentAt,
+  redactStoredSecrets = false
+}) => {
   const html = buildEmailHtml({ subject, body, token, actionUrl, type })
   const gmailResult = await sendViaGmail({ to, subject, html })
+
+  if (!gmailResult.ok) {
+    console.warn(`[Mail][${type}] No se pudo enviar correo a ${to}: ${gmailResult.note}`)
+  }
+
+  const storedBody = redactStoredSecrets
+    ? 'Se procesó una solicitud de restablecimiento de contraseña. Por seguridad, el enlace solo se envía al correo electrónico del usuario.'
+    : body
 
   const record = {
     id: id || `email_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -121,9 +152,9 @@ const dispatchAndStoreEmail = async ({ id, to, subject, type, body, token, actio
     from: gmailResult.from,
     subject,
     type,
-    body,
-    token: token || null,
-    actionUrl: actionUrl || null,
+    body: storedBody,
+    token: redactStoredSecrets ? null : (token || null),
+    actionUrl: redactStoredSecrets ? null : (actionUrl || null),
     deliveryStatus: gmailResult.ok ? 'sent' : 'error',
     deliveryNote: gmailResult.note,
     isRead: false,
@@ -405,45 +436,107 @@ app.post('/api/auth/login', async (req, res) => {
 app.post('/api/auth/forgot-password', async (req, res) => {
   const { email, origin } = req.body
   const normalizedEmail = String(email || '').toLowerCase().trim()
-  const userRow = queryOne('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [normalizedEmail])
-  if (!userRow) {
-    return res.status(404).json({ error: 'No existe ningún usuario registrado con ese correo.' })
+
+  if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    return res.status(400).json({ error: 'Ingresa un correo electrónico válido.' })
   }
 
-  const resetToken = Math.floor(100000 + Math.random() * 900000).toString()
-  runStatement('UPDATE users SET reset_token = ? WHERE id = ?', [resetToken, userRow.id])
+  const userRow = queryOne('SELECT id, name, email, is_blocked FROM users WHERE LOWER(email) = LOWER(?)', [normalizedEmail])
+  if (!userRow || userRow.is_blocked) {
+    return res.json({ ok: true, message: GENERIC_FORGOT_PASSWORD_MESSAGE })
+  }
 
-  const baseUrl = origin || 'http://localhost:3000'
-  const emailRecord = await dispatchAndStoreEmail({
+  const rawResetToken = crypto.randomBytes(32).toString('hex')
+  const hashedResetToken = hashResetToken(rawResetToken)
+
+  runStatement(
+    `UPDATE users
+     SET reset_token = ?, reset_token_expires_at = datetime('now', '+1 hour')
+     WHERE id = ?`,
+    [hashedResetToken, userRow.id]
+  )
+
+  const baseUrl = resolveFrontendBaseUrl(origin)
+  const resetUrl = `${baseUrl}/reset-password?token=${encodeURIComponent(rawResetToken)}`
+
+  await dispatchAndStoreEmail({
     to: userRow.email,
     subject: 'Restablecimiento de contraseña CloudBox',
     type: 'PASSWORD_RESET',
-    body: `Hola ${userRow.name}, recibimos una solicitud para restablecer tu contraseña. Tu código de seguridad es: ${resetToken}. Haz clic en el enlace de restablecimiento para ingresar tu nueva contraseña.`,
-    token: resetToken,
-    actionUrl: `${baseUrl}?reset=${resetToken}&email=${encodeURIComponent(userRow.email)}`
+    body: `Hola ${userRow.name}, recibimos una solicitud para restablecer tu contraseña. Haz clic en el siguiente botón para crear una nueva contraseña. Este enlace es válido por 1 hora y solo puede usarse una vez. Si no realizaste esta solicitud, puedes ignorar este correo.`,
+    token: null,
+    actionUrl: resetUrl,
+    redactStoredSecrets: true
   })
 
-  res.json({ emailRecord })
+  res.json({ ok: true, message: GENERIC_FORGOT_PASSWORD_MESSAGE })
+})
+
+app.get('/api/auth/reset-password/validate', (req, res) => {
+  const rawToken = String(req.query.token || '').trim()
+  if (!rawToken) {
+    return res.status(400).json({ valid: false, error: 'El enlace de restablecimiento no incluye un token válido.' })
+  }
+
+  const hashedToken = hashResetToken(rawToken)
+  const userRow = queryOne(
+    `SELECT id, reset_token_expires_at,
+            CASE WHEN reset_token_expires_at IS NOT NULL AND reset_token_expires_at > datetime('now') THEN 1 ELSE 0 END AS is_active
+     FROM users
+     WHERE reset_token = ?`,
+    [hashedToken]
+  )
+
+  if (!userRow || !userRow.is_active) {
+    return res.status(400).json({
+      valid: false,
+      error: 'El enlace de restablecimiento es inválido o ha expirado. Solicita uno nuevo.'
+    })
+  }
+
+  res.json({ valid: true })
 })
 
 app.post('/api/auth/reset-password', async (req, res) => {
-  const { email, token, newPassword } = req.body
-  const normalizedEmail = String(email || '').toLowerCase().trim()
-  const userRow = queryOne('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [normalizedEmail])
-  if (!userRow) {
-    return res.status(404).json({ error: 'Usuario no encontrado.' })
+  const { token, newPassword } = req.body
+  const rawToken = String(token || '').trim()
+
+  if (!rawToken) {
+    return res.status(400).json({ error: 'Token de restablecimiento requerido.' })
   }
-  if (!userRow.reset_token || userRow.reset_token !== String(token || '').trim()) {
-    return res.status(400).json({ error: 'Código de restablecimiento inválido o expirado.' })
-  }
+
   if (!newPassword || String(newPassword).length < 6) {
     return res.status(400).json({ error: 'La contraseña debe tener mínimo 6 caracteres.' })
   }
 
-  const hashedPassword = await bcrypt.hash(String(newPassword), 10)
-  runStatement('UPDATE users SET password = ?, reset_token = NULL WHERE id = ?', [hashedPassword, userRow.id])
+  const hashedToken = hashResetToken(rawToken)
+  const userRow = queryOne(
+    `SELECT id, reset_token_expires_at,
+            CASE WHEN reset_token_expires_at IS NOT NULL AND reset_token_expires_at > datetime('now') THEN 1 ELSE 0 END AS is_active
+     FROM users
+     WHERE reset_token = ?`,
+    [hashedToken]
+  )
 
-  res.json({ ok: true })
+  if (!userRow) {
+    return res.status(400).json({ error: 'El enlace de restablecimiento es inválido o ha expirado.' })
+  }
+
+  if (!userRow.is_active) {
+    runStatement(
+      'UPDATE users SET reset_token = NULL, reset_token_expires_at = NULL WHERE id = ?',
+      [userRow.id]
+    )
+    return res.status(400).json({ error: 'El enlace de restablecimiento ha expirado. Solicita uno nuevo.' })
+  }
+
+  const hashedPassword = await bcrypt.hash(String(newPassword), 10)
+  runStatement(
+    'UPDATE users SET password = ?, reset_token = NULL, reset_token_expires_at = NULL WHERE id = ?',
+    [hashedPassword, userRow.id]
+  )
+
+  res.json({ ok: true, message: 'Contraseña restablecida con éxito. Ya puedes iniciar sesión.' })
 })
 
 app.patch('/api/users/:id', async (req, res) => {

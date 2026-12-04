@@ -130,19 +130,27 @@ export const AuthProvider = ({ children }) => {
     })
 
     setResetPasswordTokenData({ email })
-    if (data.emailRecord) {
-      addEmailRecord(data.emailRecord)
-    }
-
     return data
   }
 
-  const resetPassword = async (email, token, newPassword) => {
-    await apiRequest('/auth/reset-password', {
+  const validateResetToken = async (token, signal) => {
+    const cleanToken = String(token || '').trim()
+    if (!cleanToken) {
+      throw new Error('El enlace de restablecimiento no incluye un token válido.')
+    }
+    return apiRequest(`/auth/reset-password/validate?token=${encodeURIComponent(cleanToken)}`, {
+      method: 'GET',
+      signal
+    })
+  }
+
+  const resetPassword = async (token, newPassword) => {
+    const data = await apiRequest('/auth/reset-password', {
       method: 'POST',
-      body: JSON.stringify({ email, token, newPassword })
+      body: JSON.stringify({ token, newPassword })
     })
     setResetPasswordTokenData(null)
+    return data
   }
 
   const updateProfile = ({ name, bio, avatar }) => {
@@ -222,6 +230,7 @@ export const AuthProvider = ({ children }) => {
         login,
         logout,
         requestPasswordReset,
+        validateResetToken,
         resetPassword,
         updateProfile,
         upgradeUserPlan,

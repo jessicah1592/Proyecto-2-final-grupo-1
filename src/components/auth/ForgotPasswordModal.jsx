@@ -1,52 +1,41 @@
 import React, { useState, useEffect } from 'react'
-import { X, Mail, AlertCircle, CheckCircle2, ArrowRight, Inbox, KeyRound } from 'lucide-react'
+import { X, Mail, AlertCircle, CheckCircle2, ArrowRight } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
-import { useEmail } from '../../context/EmailContext'
 
-export const ForgotPasswordModal = ({ isOpen, onClose, onOpenLogin, onOpenResetPassword }) => {
+const DEFAULT_GENERIC_MESSAGE =
+  'Si el correo electrónico está registrado en nuestra plataforma, recibirás un enlace para restablecer tu contraseña en unos minutos.'
+
+export const ForgotPasswordModal = ({ isOpen, onClose, onOpenLogin }) => {
   const { requestPasswordReset } = useAuth()
-  const { emails, openEmailInInbox, setIsInboxOpen } = useEmail()
 
   const [email, setEmail] = useState('')
   const [error, setError] = useState('')
-  const [sentEmailSuccess, setSentEmailSuccess] = useState(false)
+  const [successMessage, setSuccessMessage] = useState('')
   const [isLoading, setIsLoading] = useState(false)
 
   useEffect(() => {
     if (isOpen) {
       setError('')
-      setSentEmailSuccess(false)
+      setSuccessMessage('')
       setIsLoading(false)
     }
   }, [isOpen])
 
   if (!isOpen) return null
 
-  const latestResetEmail = emails.find(
-    e => e.to?.toLowerCase() === email.toLowerCase().trim() && e.type === 'PASSWORD_RESET'
-  )
-
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (isLoading) return
     setError('')
     setIsLoading(true)
 
     try {
-      await requestPasswordReset(email)
-      setSentEmailSuccess(true)
+      const data = await requestPasswordReset(email.trim())
+      setSuccessMessage(data?.message || DEFAULT_GENERIC_MESSAGE)
     } catch (err) {
-      setError(err.message)
+      setError(err.message || 'No se pudo procesar tu solicitud. Inténtalo de nuevo.')
     } finally {
       setIsLoading(false)
-    }
-  }
-
-  const handleOpenInbox = () => {
-    onClose()
-    if (latestResetEmail) {
-      openEmailInInbox(latestResetEmail)
-    } else {
-      setIsInboxOpen(true)
     }
   }
 
@@ -56,7 +45,7 @@ export const ForgotPasswordModal = ({ isOpen, onClose, onOpenLogin, onOpenResetP
         <div className="p-6 border-b border-slate-100 flex items-center justify-between">
           <div>
             <h2 className="text-xl font-bold text-slate-800">Recuperar Contraseña</h2>
-            <p className="text-xs text-slate-500">Enviaremos un enlace de restablecimiento vía Gmail</p>
+            <p className="text-xs text-slate-500">Enviaremos un enlace seguro válido por 1 hora</p>
           </div>
           <button
             onClick={onClose}
@@ -74,50 +63,34 @@ export const ForgotPasswordModal = ({ isOpen, onClose, onOpenLogin, onOpenResetP
             </div>
           )}
 
-          {sentEmailSuccess ? (
+          {successMessage ? (
             <div className="space-y-4">
               <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl space-y-2 text-xs text-emerald-800">
                 <div className="flex items-center gap-2 font-bold text-sm text-emerald-700">
                   <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                  <span>¡Correo de recuperación enviado!</span>
+                  <span>Solicitud procesada</span>
                 </div>
-                <p className="leading-relaxed">
-                  Hemos despachado el enlace de restablecimiento y código de seguridad a <span className="font-bold">{email}</span> vía Gmail. Revisa tu bandeja de entrada o el registro de envíos.
+                <p className="leading-relaxed">{successMessage}</p>
+                <p className="text-[11px] text-emerald-700/90 pt-1 border-t border-emerald-200/70">
+                  Revisa tu bandeja de entrada y la carpeta de spam. El enlace expira en 1 hora y es de un solo uso.
                 </p>
-                {latestResetEmail?.deliveryNote && (
-                  <p className="text-[11px] font-medium pt-1 border-t border-emerald-200/70">
-                    {latestResetEmail.deliveryNote}
-                  </p>
-                )}
               </div>
-
-              <button
-                type="button"
-                onClick={handleOpenInbox}
-                className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-sm shadow-md shadow-indigo-200 flex items-center justify-center gap-2 transition-all"
-              >
-                <Inbox className="w-4 h-4" />
-                <span>Ver Registro de Correos</span>
-              </button>
 
               <button
                 type="button"
                 onClick={() => {
                   onClose()
-                  if (onOpenResetPassword) {
-                    onOpenResetPassword(email, '')
-                  }
+                  onOpenLogin()
                 }}
-                className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold text-xs flex items-center justify-center gap-2 transition-colors"
+                className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-sm shadow-md shadow-indigo-200 flex items-center justify-center gap-2 transition-all"
               >
-                <KeyRound className="w-4 h-4" />
-                <span>Ya tengo mi código de restablecimiento</span>
+                <span>Volver al inicio de sesión</span>
               </button>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700">Correo Electrónico Registrado</label>
+                <label className="text-xs font-bold text-slate-700">Correo Electrónico</label>
                 <div className="relative">
                   <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
@@ -134,9 +107,9 @@ export const ForgotPasswordModal = ({ isOpen, onClose, onOpenLogin, onOpenResetP
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-sm shadow-md shadow-indigo-200 flex items-center justify-center gap-2 transition-all"
+                className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-xl font-bold text-sm shadow-md shadow-indigo-200 flex items-center justify-center gap-2 transition-all"
               >
-                {isLoading ? 'Enviando vía Gmail...' : 'Enviar Enlace de Restablecimiento'}
+                {isLoading ? 'Enviando solicitud...' : 'Enviar Enlace de Restablecimiento'}
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>

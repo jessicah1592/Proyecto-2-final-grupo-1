@@ -240,7 +240,7 @@ export const EmailNotificationDrawer = ({ onConfirmToken, onResetToken }) => {
                     </button>
                   )}
 
-                  {activeEmail.type === 'PASSWORD_RESET' && (
+                  {activeEmail.type === 'PASSWORD_RESET' && activeEmail.token && (
                     <button
                       onClick={() => {
                         if (onResetToken) onResetToken(activeEmail.to, activeEmail.token)

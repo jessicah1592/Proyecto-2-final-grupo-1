@@ -212,6 +212,7 @@ export const initDatabase = async () => {
       is_verified INTEGER NOT NULL DEFAULT 0,
       verification_token TEXT,
       reset_token TEXT,
+      reset_token_expires_at TEXT,
       is_blocked INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
     );
@@ -290,6 +291,12 @@ export const initDatabase = async () => {
       value TEXT
     );
   `)
+
+  const userCols = queryAll('PRAGMA table_info(users)').map(c => c.name)
+  if (!userCols.includes('reset_token_expires_at')) {
+    db.run(`ALTER TABLE users ADD COLUMN reset_token_expires_at TEXT`)
+    saveDatabase()
+  }
 
   const emailCols = queryAll('PRAGMA table_info(emails)').map(c => c.name)
   if (!emailCols.includes('delivery_status')) {

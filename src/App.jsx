@@ -54,7 +54,6 @@ const AppContent = () => {
   const [verifyTokenTarget, setVerifyTokenTarget] = useState('')
   const [isForgotPasswordOpen, setIsForgotPasswordOpen] = useState(false)
   const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(false)
-  const [resetEmailTarget, setResetEmailTarget] = useState('')
   const [resetTokenTarget, setResetTokenTarget] = useState('')
   const [isProfileOpen, setIsProfileOpen] = useState(false)
   const [isUpgradeOpen, setIsUpgradeOpen] = useState(false)
@@ -67,11 +66,13 @@ const AppContent = () => {
   const [publicSharePwd, setPublicSharePwd] = useState(null)
 
   useEffect(() => {
+    const pathname = window.location.pathname.replace(/\/+$/, '') || '/'
     const params = new URLSearchParams(window.location.search)
     const share = params.get('share')
     const pwd = params.get('pwd')
     const verify = params.get('verify')
-    const reset = params.get('reset')
+    const tokenParam = params.get('token')
+    const legacyReset = params.get('reset')
     const email = params.get('email')
 
     if (share) {
@@ -85,10 +86,11 @@ const AppContent = () => {
       setIsVerifyOpen(true)
     }
 
-    if (reset && email) {
-      setResetEmailTarget(email)
-      setResetTokenTarget(reset)
+    if (pathname === '/reset-password' || tokenParam || legacyReset) {
+      setResetTokenTarget(tokenParam || legacyReset || '')
       setIsResetPasswordOpen(true)
+    } else if (pathname === '/forgot-password') {
+      setIsForgotPasswordOpen(true)
     }
   }, [])
 
@@ -125,10 +127,27 @@ const AppContent = () => {
     setIsVerifyOpen(true)
   }
 
-  const handleOpenResetPasswordModal = (email, token = '') => {
-    setResetEmailTarget(email)
+  const handleOpenResetPasswordModal = (token = '') => {
     setResetTokenTarget(token)
     setIsResetPasswordOpen(true)
+  }
+
+  const handleCloseResetPasswordModal = () => {
+    setIsResetPasswordOpen(false)
+    if (
+      window.location.pathname.startsWith('/reset-password') ||
+      window.location.search.includes('token=') ||
+      window.location.search.includes('reset=')
+    ) {
+      window.history.replaceState({}, '', '/')
+    }
+  }
+
+  const handleCloseForgotPasswordModal = () => {
+    setIsForgotPasswordOpen(false)
+    if (window.location.pathname.startsWith('/forgot-password')) {
+      window.history.replaceState({}, '', '/')
+    }
   }
 
   const handleConfirmTokenFromEmail = async (email, token) => {
@@ -144,8 +163,10 @@ const AppContent = () => {
     }
   }
 
-  const handleResetTokenFromEmail = (email, token) => {
-    handleOpenResetPasswordModal(email, token)
+  const handleResetTokenFromEmail = (_email, token) => {
+    if (token) {
+      handleOpenResetPasswordModal(token)
+    }
   }
 
   return (
@@ -331,17 +352,16 @@ const AppContent = () => {
 
       <ForgotPasswordModal
         isOpen={isForgotPasswordOpen}
-        onClose={() => setIsForgotPasswordOpen(false)}
+        onClose={handleCloseForgotPasswordModal}
         onOpenLogin={() => setIsLoginOpen(true)}
-        onOpenResetPassword={(email, token) => handleOpenResetPasswordModal(email, token)}
       />
 
       <ResetPasswordModal
         isOpen={isResetPasswordOpen}
-        onClose={() => setIsResetPasswordOpen(false)}
-        targetEmail={resetEmailTarget}
+        onClose={handleCloseResetPasswordModal}
         defaultToken={resetTokenTarget}
         onOpenLogin={() => setIsLoginOpen(true)}
+        onOpenForgotPassword={() => setIsForgotPasswordOpen(true)}
       />
 
       <ProfileModal
