@@ -203,6 +203,7 @@ const mapUser = (u) => ({
   verificationToken: u.verification_token,
   resetToken: u.reset_token,
   isBlocked: Boolean(u.is_blocked),
+  failedLoginAttempts: Number(u.failed_login_attempts || 0),
   createdAt: u.created_at
 })
 
@@ -290,6 +291,7 @@ const sanitizeUser = (u) => ({
   storageLimit: Number(u.storageLimit ?? u.storage_limit),
   isVerified: Boolean(u.isVerified ?? u.is_verified),
   isBlocked: Boolean(u.isBlocked ?? u.is_blocked),
+  failedLoginAttempts: Number(u.failedLoginAttempts ?? u.failed_login_attempts ?? 0),
   createdAt: u.createdAt ?? u.created_at
 })
 
@@ -400,6 +402,8 @@ app.post('/api/auth/resend-verification', async (req, res) => {
   res.json({ emailRecord })
 })
 
+const MAX_FAILED_LOGIN_ATTEMPTS = 3
+
 app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body
   const normalizedEmail = String(email || '').toLowerCase().trim()
@@ -408,13 +412,39 @@ app.post('/api/auth/login', async (req, res) => {
     return res.status(401).json({ error: 'Correo electrónico o contraseña incorrectos.' })
   }
 
-  const passwordValid = await bcrypt.compare(String(password || ''), String(userRow.password || ''))
-  if (!passwordValid) {
-    return res.status(401).json({ error: 'Correo electrónico o contraseña incorrectos.' })
+  if (userRow.is_blocked) {
+    return res.status(403).json({
+      error: 'Esta cuenta está bloqueada. Contacta al administrador para desbloquearla.',
+      isBlocked: true
+    })
   }
 
-  if (userRow.is_blocked) {
-    return res.status(403).json({ error: 'Esta cuenta ha sido bloqueada por el administrador. Contacta a soporte.' })
+  const passwordValid = await bcrypt.compare(String(password || ''), String(userRow.password || ''))
+  if (!passwordValid) {
+    const nextAttempts = Number(userRow.failed_login_attempts || 0) + 1
+    if (nextAttempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
+      runStatement(
+        'UPDATE users SET failed_login_attempts = ?, is_blocked = 1 WHERE id = ?',
+        [nextAttempts, userRow.id]
+      )
+      return res.status(403).json({
+        error: `Tu cuenta ha sido bloqueada tras ${MAX_FAILED_LOGIN_ATTEMPTS} intentos fallidos de inicio de sesión. Contacta al administrador para desbloquearla.`,
+        isBlocked: true,
+        failedLoginAttempts: nextAttempts,
+        remainingAttempts: 0
+      })
+    }
+
+    const remainingAttempts = MAX_FAILED_LOGIN_ATTEMPTS - nextAttempts
+    runStatement(
+      'UPDATE users SET failed_login_attempts = ? WHERE id = ?',
+      [nextAttempts, userRow.id]
+    )
+    return res.status(401).json({
+      error: `Correo electrónico o contraseña incorrectos. Te ${remainingAttempts === 1 ? 'queda 1 intento restante' : `quedan ${remainingAttempts} intentos restantes`} antes de que tu cuenta sea bloqueada.`,
+      failedLoginAttempts: nextAttempts,
+      remainingAttempts
+    })
   }
 
   if (!userRow.is_verified) {
@@ -425,12 +455,16 @@ app.post('/api/auth/login', async (req, res) => {
     })
   }
 
+  if (Number(userRow.failed_login_attempts || 0) !== 0) {
+    runStatement('UPDATE users SET failed_login_attempts = 0 WHERE id = ?', [userRow.id])
+  }
+
   runStatement(
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
     ['current_user_id', JSON.stringify(userRow.id)]
   )
 
-  res.json({ user: sanitizeUser(mapUser(userRow)) })
+  res.json({ user: sanitizeUser(mapUser({ ...userRow, failed_login_attempts: 0 })) })
 })
 
 app.post('/api/auth/forgot-password', async (req, res) => {
@@ -532,7 +566,7 @@ app.post('/api/auth/reset-password', async (req, res) => {
 
   const hashedPassword = await bcrypt.hash(String(newPassword), 10)
   runStatement(
-    'UPDATE users SET password = ?, reset_token = NULL, reset_token_expires_at = NULL WHERE id = ?',
+    'UPDATE users SET password = ?, reset_token = NULL, reset_token_expires_at = NULL, failed_login_attempts = 0, is_blocked = 0 WHERE id = ?',
     [hashedPassword, userRow.id]
   )
 
@@ -548,9 +582,21 @@ app.patch('/api/users/:id', async (req, res) => {
     ? await bcrypt.hash(String(req.body.password), 10)
     : existing.password
 
-  const mapped = { ...mapUser(existing), ...req.body, password: nextPassword }
+  const nextFailedAttempts =
+    req.body.isBlocked === false
+      ? 0
+      : req.body.failedLoginAttempts !== undefined
+        ? Number(req.body.failedLoginAttempts)
+        : Number(existing.failed_login_attempts || 0)
+
+  const mapped = {
+    ...mapUser(existing),
+    ...req.body,
+    password: nextPassword,
+    failedLoginAttempts: nextFailedAttempts
+  }
   runStatement(
-    `UPDATE users SET name = ?, email = ?, password = ?, role = ?, bio = ?, avatar = ?, plan = ?, storage_limit = ?, is_verified = ?, verification_token = ?, reset_token = ?, is_blocked = ? WHERE id = ?`,
+    `UPDATE users SET name = ?, email = ?, password = ?, role = ?, bio = ?, avatar = ?, plan = ?, storage_limit = ?, is_verified = ?, verification_token = ?, reset_token = ?, is_blocked = ?, failed_login_attempts = ? WHERE id = ?`,
     [
       mapped.name,
       mapped.email,
@@ -564,6 +610,7 @@ app.patch('/api/users/:id', async (req, res) => {
       mapped.verificationToken || null,
       mapped.resetToken || null,
       mapped.isBlocked ? 1 : 0,
+      mapped.failedLoginAttempts,
       id
     ]
   )

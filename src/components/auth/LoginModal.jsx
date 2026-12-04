@@ -1,25 +1,46 @@
-import React, { useState } from 'react'
-import { X, Lock, Mail, AlertCircle, ArrowRight, ShieldCheck, UserCheck } from 'lucide-react'
+import React, { useState, useEffect } from 'react'
+import { X, Lock, Mail, AlertCircle, AlertTriangle, ArrowRight, ShieldCheck, UserCheck } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 
 export const LoginModal = ({ isOpen, onClose, onOpenRegister, onOpenForgotPassword, onOpenVerify }) => {
-  const { login, users } = useAuth()
+  const { login } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
+  const [errorType, setErrorType] = useState('error') // error | warning | blocked
   const [isLoading, setIsLoading] = useState(false)
 
+  useEffect(() => {
+    if (isOpen) {
+      setError('')
+      setErrorType('error')
+      setIsLoading(false)
+    }
+  }, [isOpen])
+
   if (!isOpen) return null
+
+  const applyLoginError = (err) => {
+    setError(err.message)
+    if (err.data?.isBlocked || err.status === 403 && err.message.toLowerCase().includes('bloqueada')) {
+      setErrorType('blocked')
+    } else if (typeof err.data?.remainingAttempts === 'number' && err.data.remainingAttempts > 0) {
+      setErrorType('warning')
+    } else {
+      setErrorType('error')
+    }
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
+    setErrorType('error')
     setIsLoading(true)
     try {
       await login(email, password)
       onClose()
     } catch (err) {
-      setError(err.message)
+      applyLoginError(err)
       if (err.message.includes('confirmar tu cuenta')) {
         setTimeout(() => {
           onClose()
@@ -35,12 +56,13 @@ export const LoginModal = ({ isOpen, onClose, onOpenRegister, onOpenForgotPasswo
     setEmail(demoEmail)
     setPassword(demoPassword)
     setError('')
+    setErrorType('error')
     setIsLoading(true)
     try {
       await login(demoEmail, demoPassword)
       onClose()
     } catch (err) {
-      setError(err.message)
+      applyLoginError(err)
     } finally {
       setIsLoading(false)
     }
@@ -64,9 +86,28 @@ export const LoginModal = ({ isOpen, onClose, onOpenRegister, onOpenForgotPasswo
 
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           {error && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2.5 text-xs text-rose-700">
-              <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-              <span>{error}</span>
+            <div
+              className={`p-3.5 rounded-xl flex items-start gap-2.5 text-xs border ${
+                errorType === 'blocked'
+                  ? 'bg-rose-50 border-rose-300 text-rose-800'
+                  : errorType === 'warning'
+                    ? 'bg-amber-50 border-amber-200 text-amber-800'
+                    : 'bg-rose-50 border-rose-200 text-rose-700'
+              }`}
+            >
+              {errorType === 'blocked' ? (
+                <Lock className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              ) : errorType === 'warning' ? (
+                <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+              )}
+              <div className="space-y-0.5">
+                {errorType === 'blocked' && (
+                  <p className="font-bold text-rose-900">Cuenta bloqueada</p>
+                )}
+                <span>{error}</span>
+              </div>
             </div>
           )}
 

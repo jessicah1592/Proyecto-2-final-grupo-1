@@ -214,6 +214,7 @@ export const initDatabase = async () => {
       reset_token TEXT,
       reset_token_expires_at TEXT,
       is_blocked INTEGER NOT NULL DEFAULT 0,
+      failed_login_attempts INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
     );
 
@@ -293,8 +294,16 @@ export const initDatabase = async () => {
   `)
 
   const userCols = queryAll('PRAGMA table_info(users)').map(c => c.name)
+  let migratedUsersSchema = false
   if (!userCols.includes('reset_token_expires_at')) {
     db.run(`ALTER TABLE users ADD COLUMN reset_token_expires_at TEXT`)
+    migratedUsersSchema = true
+  }
+  if (!userCols.includes('failed_login_attempts')) {
+    db.run(`ALTER TABLE users ADD COLUMN failed_login_attempts INTEGER NOT NULL DEFAULT 0`)
+    migratedUsersSchema = true
+  }
+  if (migratedUsersSchema) {
     saveDatabase()
   }
 

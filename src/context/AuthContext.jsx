@@ -40,6 +40,16 @@ export const AuthProvider = ({ children }) => {
     }
   }, [])
 
+  const refreshUsers = async () => {
+    try {
+      const dbUsers = await apiRequest('/users')
+      setUsers(dbUsers)
+      return dbUsers
+    } catch (e) {
+      return null
+    }
+  }
+
   const persistSession = (userId) => {
     apiRequest('/session', {
       method: 'PUT',
@@ -114,6 +124,9 @@ export const AuthProvider = ({ children }) => {
       if (err.message.includes('confirmar tu cuenta')) {
         setPendingVerification({ email: email.toLowerCase().trim() })
       }
+      if (err.data?.isBlocked || typeof err.data?.failedLoginAttempts === 'number') {
+        refreshUsers()
+      }
       throw err
     }
   }
@@ -187,11 +200,16 @@ export const AuthProvider = ({ children }) => {
     const target = users.find(u => u.id === userId)
     if (!target) return
     const nextBlocked = !target.isBlocked
-    setUsers(prev => prev.map(u => u.id === userId ? { ...u, isBlocked: nextBlocked } : u))
+    const nextAttempts = nextBlocked ? (target.failedLoginAttempts || 0) : 0
+    setUsers(prev =>
+      prev.map(u =>
+        u.id === userId ? { ...u, isBlocked: nextBlocked, failedLoginAttempts: nextAttempts } : u
+      )
+    )
     if (currentUser && currentUser.id === userId) {
-      setCurrentUser(prev => ({ ...prev, isBlocked: nextBlocked }))
+      setCurrentUser(prev => ({ ...prev, isBlocked: nextBlocked, failedLoginAttempts: nextAttempts }))
     }
-    persistUserUpdate(userId, { isBlocked: nextBlocked })
+    persistUserUpdate(userId, nextBlocked ? { isBlocked: true } : { isBlocked: false, failedLoginAttempts: 0 })
   }
 
   const adminResetUserPassword = (userId, newPassword) => {
@@ -218,6 +236,7 @@ export const AuthProvider = ({ children }) => {
     <AuthContext.Provider
       value={{
         users,
+        refreshUsers,
         currentUser,
         isLoadingAuth,
         pendingVerification,

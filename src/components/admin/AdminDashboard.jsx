@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import {
   ShieldAlert,
   Users,
@@ -23,10 +23,15 @@ import { formatBytes, formatDate } from '../../utils/helpers'
 export const AdminDashboard = ({ onPreviewFile }) => {
   const {
     users,
+    refreshUsers,
     adminToggleBlockUser,
     adminResetUserPassword,
     adminUpdateUserPlan
   } = useAuth()
+
+  useEffect(() => {
+    refreshUsers()
+  }, [])
 
   const {
     files,
@@ -194,17 +199,24 @@ export const AdminDashboard = ({ onPreviewFile }) => {
                       </td>
 
                       <td className="p-4">
-                        {user.isBlocked ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700">
-                            <Lock className="w-3 h-3" />
-                            Bloqueado
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-700">
-                            <CheckCircle2 className="w-3 h-3" />
-                            Activo
-                          </span>
-                        )}
+                        <div className="flex flex-col items-start gap-1">
+                          {user.isBlocked ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700">
+                              <Lock className="w-3 h-3" />
+                              Bloqueado
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-700">
+                              <CheckCircle2 className="w-3 h-3" />
+                              Activo
+                            </span>
+                          )}
+                          {Number(user.failedLoginAttempts || 0) > 0 && (
+                            <span className="text-[10px] font-medium text-amber-700">
+                              {user.failedLoginAttempts}/3 intentos fallidos
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       <td className="p-4 text-right">
