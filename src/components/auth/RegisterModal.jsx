@@ -2,10 +2,12 @@ import React, { useState } from 'react'
 import { X, User, Mail, Lock, FileText, Image as ImageIcon, Upload, AlertCircle, ArrowRight } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { AVATAR_PRESETS } from '../../utils/helpers'
+import { hasAllowedFullNameCharacters, isValidFullName } from '../../utils/validation'
 
 export const RegisterModal = ({ isOpen, onClose, onOpenLogin, onOpenVerify }) => {
   const { register } = useAuth()
   const [name, setName] = useState('')
+  const [nameInputInvalid, setNameInputInvalid] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -34,6 +36,11 @@ export const RegisterModal = ({ isOpen, onClose, onOpenLogin, onOpenVerify }) =>
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
+
+    if (!isValidFullName(name)) {
+      setError('El nombre solo puede contener letras, guiones (-), guiones bajos (_), puntos (.) y espacios.')
+      return
+    }
 
     if (password !== confirmPassword) {
       setError('Las contraseñas no coinciden.')
@@ -132,11 +139,22 @@ export const RegisterModal = ({ isOpen, onClose, onOpenLogin, onOpenVerify }) =>
                 type="text"
                 required
                 value={name}
-                onChange={e => setName(e.target.value)}
+                onChange={e => {
+                  const value = e.target.value
+                  if (hasAllowedFullNameCharacters(value)) {
+                    setName(value)
+                    setNameInputInvalid(false)
+                  } else {
+                    setNameInputInvalid(true)
+                  }
+                }}
                 placeholder="Ej. Jessica Hernández"
                 className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-indigo-500 focus:bg-white"
               />
             </div>
+            <p className={nameInputInvalid ? 'text-sm font-semibold text-rose-600' : 'text-xs text-slate-400'}>
+              Solo se permiten letras, numeros, guiones (-), guiones bajos (_), puntos (.) y espacios.
+            </p>
           </div>
 
           <div className="space-y-1.5">

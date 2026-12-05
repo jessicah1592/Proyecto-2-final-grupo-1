@@ -7,6 +7,7 @@ import cors from 'cors'
 import nodemailer from 'nodemailer'
 import bcrypt from 'bcryptjs'
 import { initDatabase, queryAll, queryOne, runStatement, saveDatabase } from './db.js'
+import { isValidFullName } from '../src/utils/validation.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -305,6 +306,9 @@ app.post('/api/auth/register', async (req, res) => {
   const existing = queryOne('SELECT id FROM users WHERE LOWER(email) = LOWER(?)', [normalizedEmail])
   if (existing) {
     return res.status(400).json({ error: 'Ya existe una cuenta registrada con este correo electrónico.' })
+  }
+  if (!isValidFullName(String(name || '').trim())) {
+    return res.status(400).json({ error: 'El nombre solo puede contener letras, guiones (-), guiones bajos (_), puntos (.) y espacios.' })
   }
   if (!password || String(password).length < 6) {
     return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres.' })
