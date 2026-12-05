@@ -193,7 +193,6 @@ const mapUser = (u) => ({
   id: u.id,
   name: u.name,
   email: u.email,
-  password: u.password,
   role: u.role,
   bio: u.bio,
   avatar: u.avatar,
