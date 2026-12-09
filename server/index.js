@@ -256,6 +256,7 @@ const mapMessage = (m) => ({
   senderName: m.sender_name,
   senderAvatar: m.sender_avatar,
   channelId: m.channel_id,
+  recipientId: m.recipient_id || null,
   text: m.text,
   isModerated: Boolean(m.is_moderated),
   createdAt: m.created_at
@@ -793,27 +794,98 @@ app.delete('/api/download-links/by-target/:targetId', (req, res) => {
 })
 
 app.get('/api/chat-messages', (req, res) => {
-  const rows = queryAll('SELECT * FROM chat_messages ORDER BY created_at ASC')
+  const userId = String(req.query.userId || '').trim()
+  const withUserId = String(req.query.withUserId || '').trim()
+
+  // Sin filtros: vista de moderación del administrador (todos los mensajes)
+  if (!userId && !withUserId) {
+    const rows = queryAll('SELECT * FROM chat_messages ORDER BY created_at ASC')
+    return res.json(rows.map(mapMessage))
+  }
+
+  const requester = userId ? queryOne('SELECT id, role FROM users WHERE id = ?', [userId]) : null
+  if (userId && !requester) {
+    return res.status(404).json({ error: 'Usuario no encontrado.' })
+  }
+
+  let rows
+  if (userId && withUserId) {
+    rows = queryAll(
+      `SELECT * FROM chat_messages
+       WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)
+       ORDER BY created_at ASC`,
+      [userId, withUserId, withUserId, userId]
+    )
+  } else {
+    const targetId = userId || withUserId
+    rows = queryAll(
+      'SELECT * FROM chat_messages WHERE sender_id = ? OR recipient_id = ? ORDER BY created_at ASC',
+      [targetId, targetId]
+    )
+  }
+
+  // El historial entre usuarios no administradores se oculta si alguno está bloqueado.
+  // El administrador conserva acceso completo.
+  if (!requester || requester.role !== 'admin') {
+    const userInfo = new Map(
+      queryAll('SELECT id, role, is_blocked FROM users').map(u => [u.id, u])
+    )
+    rows = rows.filter(row => {
+      const a = userInfo.get(row.sender_id)
+      const b = userInfo.get(row.recipient_id)
+      if (!a || !b) return false
+      if (a.role === 'admin' || b.role === 'admin') return true
+      return !a.is_blocked && !b.is_blocked
+    })
+  }
+
   res.json(rows.map(mapMessage))
 })
 
 app.post('/api/chat-messages', (req, res) => {
-  const m = req.body
+  const { id, senderId, recipientId, text, createdAt } = req.body || {}
+  const cleanSenderId = String(senderId || '').trim()
+  const cleanRecipientId = String(recipientId || '').trim()
+  const cleanText = String(text || '').trim()
+
+  if (!cleanSenderId || !cleanRecipientId || !cleanText) {
+    return res.status(400).json({ error: 'Debes indicar remitente, destinatario y un mensaje no vacío.' })
+  }
+  if (cleanSenderId === cleanRecipientId) {
+    return res.status(400).json({ error: 'No puedes enviarte mensajes a ti mismo.' })
+  }
+
+  const sender = queryOne('SELECT * FROM users WHERE id = ?', [cleanSenderId])
+  const recipient = queryOne('SELECT * FROM users WHERE id = ?', [cleanRecipientId])
+  if (!sender || !recipient) {
+    return res.status(404).json({ error: 'El remitente o el destinatario no existe.' })
+  }
+  if (sender.is_blocked || recipient.is_blocked) {
+    return res.status(403).json({
+      error: 'No se puede enviar el mensaje porque una de las cuentas está bloqueada.'
+    })
+  }
+
+  const messageId = id || `msg_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`
+  const createdIso = createdAt || new Date().toISOString()
+
   runStatement(
-    `INSERT INTO chat_messages (id, sender_id, sender_name, sender_avatar, channel_id, text, is_moderated, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO chat_messages (id, sender_id, sender_name, sender_avatar, channel_id, recipient_id, text, is_moderated, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      m.id,
-      m.senderId,
-      m.senderName,
-      m.senderAvatar || '',
-      m.channelId || 'general',
-      m.text,
-      m.isModerated ? 1 : 0,
-      m.createdAt
+      messageId,
+      sender.id,
+      sender.name,
+      sender.avatar || '',
+      'direct',
+      recipient.id,
+      cleanText,
+      0,
+      createdIso
     ]
   )
-  res.json(m)
+
+  res.json(mapMessage(queryOne('SELECT * FROM chat_messages WHERE id = ?', [messageId])))
 })
 
 app.patch('/api/chat-messages/:id', (req, res) => {

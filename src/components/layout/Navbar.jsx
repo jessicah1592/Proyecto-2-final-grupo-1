@@ -31,7 +31,7 @@ export const Navbar = ({
   const { currentUser, logout, users, switchAccountQuick } = useAuth()
   const { searchQuery, setSearchQuery, getUserStorageUsed } = useFiles()
   const { unreadCount, setIsInboxOpen } = useEmail()
-  const { isChatOpen, setIsChatOpen } = useChat()
+  const { isChatOpen, setIsChatOpen, unreadChatCount } = useChat()
 
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false)
   const [isSwitchAccountOpen, setIsSwitchAccountOpen] = useState(false)
@@ -98,13 +98,18 @@ export const Navbar = ({
         </button>
 
         <button
-          onClick={() => setIsChatOpen(!isChatOpen)}
-          title="Chat Comunitario"
+          onClick={() => setIsChatOpen(prev => !prev)}
+          title={unreadChatCount > 0 ? `Chat (${unreadChatCount} sin leer)` : 'Chat entre usuarios'}
           className={`relative p-2.5 rounded-xl transition-colors ${
             isChatOpen ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:text-indigo-600 hover:bg-indigo-50'
           }`}
         >
           <MessageSquare className="w-5 h-5" />
+          {unreadChatCount > 0 && (
+            <span className="absolute top-1 right-1 flex h-4 min-w-[1rem] px-1 items-center justify-center rounded-full bg-red-500 text-[10px] font-bold text-white shadow-sm ring-2 ring-white">
+              {unreadChatCount > 99 ? '99+' : unreadChatCount}
+            </span>
+          )}
         </button>
 
         {currentUser ? (

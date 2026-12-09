@@ -457,7 +457,7 @@ export const AdminDashboard = ({ onPreviewFile }) => {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-bold text-[10px]">
                 <tr>
-                  <th className="p-4">Emisor</th>
+                  <th className="p-4">Conversación (Emisor → Receptor)</th>
                   <th className="p-4">Mensaje</th>
                   <th className="p-4">Fecha / Hora</th>
                   <th className="p-4">Estado</th>
@@ -465,11 +465,26 @@ export const AdminDashboard = ({ onPreviewFile }) => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {messages.map(msg => (
+                {messages.map(msg => {
+                  const recipient = users.find(u => u.id === msg.recipientId)
+                  return (
                   <tr key={msg.id} className="hover:bg-slate-50/60">
-                    <td className="p-4 font-bold text-slate-800 flex items-center gap-2">
-                      <img src={msg.senderAvatar} alt={msg.senderName} className="w-6 h-6 rounded-md object-cover" />
-                      <span>{msg.senderName}</span>
+                    <td className="p-4 font-bold text-slate-800">
+                      <div className="flex items-center gap-2">
+                        <img src={msg.senderAvatar} alt={msg.senderName} className="w-6 h-6 rounded-md object-cover" />
+                        <span>{msg.senderName}</span>
+                        <span className="text-slate-400 font-normal">→</span>
+                        {recipient ? (
+                          <>
+                            <img src={recipient.avatar} alt={recipient.name} className="w-6 h-6 rounded-md object-cover" />
+                            <span>{recipient.name}</span>
+                          </>
+                        ) : (
+                          <span className="text-slate-400 font-normal italic">
+                            {msg.recipientId ? 'Usuario eliminado' : 'Sin destinatario'}
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     <td className="p-4 max-w-md text-slate-700">
@@ -510,7 +525,8 @@ export const AdminDashboard = ({ onPreviewFile }) => {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>

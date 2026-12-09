@@ -142,14 +142,15 @@ const seedInitialData = () => {
 
   for (const m of INITIAL_CHAT_MESSAGES) {
     db.run(
-      `INSERT INTO chat_messages (id, sender_id, sender_name, sender_avatar, channel_id, text, is_moderated, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO chat_messages (id, sender_id, sender_name, sender_avatar, channel_id, recipient_id, text, is_moderated, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         m.id,
         m.senderId,
         m.senderName,
         m.senderAvatar || '',
-        m.channelId || 'general',
+        m.channelId || 'direct',
+        m.recipientId || null,
         m.text,
         m.isModerated ? 1 : 0,
         m.createdAt
@@ -267,6 +268,7 @@ export const initDatabase = async () => {
       sender_name TEXT NOT NULL,
       sender_avatar TEXT,
       channel_id TEXT NOT NULL DEFAULT 'general',
+      recipient_id TEXT,
       text TEXT NOT NULL,
       is_moderated INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
@@ -304,6 +306,16 @@ export const initDatabase = async () => {
     migratedUsersSchema = true
   }
   if (migratedUsersSchema) {
+    saveDatabase()
+  }
+
+  const chatCols = queryAll('PRAGMA table_info(chat_messages)').map(c => c.name)
+  if (!chatCols.includes('recipient_id')) {
+    db.run(`ALTER TABLE chat_messages ADD COLUMN recipient_id TEXT`)
+    // Los mensajes semilla originales eran del canal general: se convierten en conversaciones 1 a 1
+    db.run(`UPDATE chat_messages SET recipient_id = 'user-jessica' WHERE id = 'msg-1' AND recipient_id IS NULL`)
+    db.run(`UPDATE chat_messages SET recipient_id = 'user-carlos' WHERE id = 'msg-2' AND recipient_id IS NULL`)
+    db.run(`UPDATE chat_messages SET recipient_id = 'user-jessica' WHERE id = 'msg-3' AND recipient_id IS NULL`)
     saveDatabase()
   }
 

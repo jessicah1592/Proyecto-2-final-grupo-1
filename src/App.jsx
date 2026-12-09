@@ -10,7 +10,7 @@ import { FileList } from './components/files/FileList'
 import { TrashView } from './components/trash/TrashView'
 import { StatsDashboard } from './components/stats/StatsDashboard'
 import { AdminDashboard } from './components/admin/AdminDashboard'
-import { ChatDrawer } from './components/chat/ChatDrawer'
+import { ChatDrawer, ChatToast } from './components/chat/ChatDrawer'
 import { LoginModal } from './components/auth/LoginModal'
 import { RegisterModal } from './components/auth/RegisterModal'
 import { VerifyModal } from './components/auth/VerifyModal'
@@ -320,6 +320,7 @@ const AppContent = () => {
       </div>
 
       <ChatDrawer />
+      <ChatToast />
 
       <EmailToast />
 

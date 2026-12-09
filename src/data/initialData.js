@@ -278,6 +278,7 @@ export const INITIAL_CHAT_MESSAGES = [
     senderName: 'Administrador CloudBox',
     senderAvatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80',
     channelId: 'general',
+    recipientId: 'user-jessica',
     text: '¡Bienvenidos a la plataforma CloudBox! Recuerden mantener un uso respetuoso del almacenamiento y compartir enlaces de forma segura.',
     isModerated: false,
     createdAt: '2026-02-15T09:00:00.000Z'
@@ -288,6 +289,7 @@ export const INITIAL_CHAT_MESSAGES = [
     senderName: 'Jessica Hernández',
     senderAvatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=256&q=80',
     channelId: 'general',
+    recipientId: 'user-carlos',
     text: 'Hola a todos, acabo de subir los recursos del Proyecto 2 de Ingeniería de Software para revisión.',
     isModerated: false,
     createdAt: '2026-02-18T11:30:00.000Z'
@@ -298,6 +300,7 @@ export const INITIAL_CHAT_MESSAGES = [
     senderName: 'Carlos Mendoza',
     senderAvatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=256&q=80',
     channelId: 'general',
+    recipientId: 'user-jessica',
     text: 'Excelente Jessica, ya revisé los archivos compartidos mediante el enlace. La previsualización de video y documentos funciona excelente.',
     isModerated: false,
     createdAt: '2026-02-18T12:05:00.000Z'
