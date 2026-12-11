@@ -3,7 +3,7 @@ import { X, Lock, Mail, AlertCircle, AlertTriangle, ArrowRight, ShieldCheck, Use
 import { useAuth } from '../../context/AuthContext'
 
 export const LoginModal = ({ isOpen, onClose, onOpenRegister, onOpenForgotPassword, onOpenVerify }) => {
-  const { login } = useAuth()
+  const { login, sessionClosedNotice, clearSessionClosedNotice } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -12,11 +12,16 @@ export const LoginModal = ({ isOpen, onClose, onOpenRegister, onOpenForgotPasswo
 
   useEffect(() => {
     if (isOpen) {
-      setError('')
-      setErrorType('error')
+      if (sessionClosedNotice) {
+        setError(sessionClosedNotice)
+        setErrorType('blocked')
+      } else {
+        setError('')
+        setErrorType('error')
+      }
       setIsLoading(false)
     }
-  }, [isOpen])
+  }, [isOpen, sessionClosedNotice])
 
   if (!isOpen) return null
 
@@ -38,6 +43,7 @@ export const LoginModal = ({ isOpen, onClose, onOpenRegister, onOpenForgotPasswo
     setIsLoading(true)
     try {
       await login(email, password)
+      clearSessionClosedNotice()
       onClose()
     } catch (err) {
       applyLoginError(err)
@@ -60,6 +66,7 @@ export const LoginModal = ({ isOpen, onClose, onOpenRegister, onOpenForgotPasswo
     setIsLoading(true)
     try {
       await login(demoEmail, demoPassword)
+      clearSessionClosedNotice()
       onClose()
     } catch (err) {
       applyLoginError(err)

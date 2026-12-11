@@ -1,9 +1,13 @@
-import React, { createContext, useContext, useState, useEffect } from 'react'
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { useEmail } from './EmailContext'
 import { generateId } from '../utils/helpers'
 import { apiRequest } from '../utils/api'
 
 const AuthContext = createContext(null)
+
+const SESSION_BLOCKED_NOTICE =
+  'Tu sesión se cerró porque tu cuenta fue bloqueada o suspendida. Contacta al soporte técnico.'
+const SESSION_POLL_INTERVAL_MS = 5000
 
 export const AuthProvider = ({ children }) => {
   const { addEmailRecord, refreshEmails } = useEmail()
@@ -13,6 +17,27 @@ export const AuthProvider = ({ children }) => {
   const [isLoadingAuth, setIsLoadingAuth] = useState(true)
   const [pendingVerification, setPendingVerification] = useState(null)
   const [resetPasswordTokenData, setResetPasswordTokenData] = useState(null)
+  const [sessionClosedNotice, setSessionClosedNotice] = useState(null)
+
+  const currentUserRef = useRef(currentUser)
+  useEffect(() => {
+    currentUserRef.current = currentUser
+  }, [currentUser])
+
+  const clearSessionClosedNotice = () => setSessionClosedNotice(null)
+
+  const persistSession = (userId) => {
+    apiRequest('/session', {
+      method: 'PUT',
+      body: JSON.stringify({ currentUserId: userId || null })
+    }).catch(() => {})
+  }
+
+  const forceCloseBlockedSession = (message = SESSION_BLOCKED_NOTICE) => {
+    setCurrentUser(null)
+    persistSession(null)
+    setSessionClosedNotice(message)
+  }
 
   useEffect(() => {
     let isMounted = true
@@ -24,9 +49,16 @@ export const AuthProvider = ({ children }) => {
         ])
         if (isMounted) {
           setUsers(dbUsers)
-          if (session?.currentUserId) {
+          if (session?.sessionClosedReason === 'account_blocked') {
+            setCurrentUser(null)
+            setSessionClosedNotice(session.message || SESSION_BLOCKED_NOTICE)
+          } else if (session?.currentUserId) {
             const found = dbUsers.find(u => u.id === session.currentUserId)
-            setCurrentUser(found || null)
+            if (found?.isBlocked) {
+              forceCloseBlockedSession()
+            } else {
+              setCurrentUser(found || null)
+            }
           }
         }
       } catch (e) {
@@ -51,18 +83,27 @@ export const AuthProvider = ({ children }) => {
     try {
       const dbUsers = await apiRequest('/users')
       setUsers(dbUsers)
+      const active = currentUserRef.current
+      if (active) {
+        const freshUser = dbUsers.find(u => u.id === active.id)
+        if (!freshUser || freshUser.isBlocked) {
+          forceCloseBlockedSession()
+        }
+      }
       return dbUsers
     } catch (e) {
       return null
     }
   }
 
-  const persistSession = (userId) => {
-    apiRequest('/session', {
-      method: 'PUT',
-      body: JSON.stringify({ currentUserId: userId || null })
-    }).catch(() => {})
-  }
+  // Verifica periódicamente si la cuenta conectada fue bloqueada para cerrar su sesión de inmediato
+  useEffect(() => {
+    if (!currentUser?.id) return
+    const timer = setInterval(() => {
+      refreshUsers()
+    }, SESSION_POLL_INTERVAL_MS)
+    return () => clearInterval(timer)
+  }, [currentUser?.id])
 
   const persistUserUpdate = (userId, updates) => {
     apiRequest(`/users/${userId}`, {
@@ -126,6 +167,7 @@ export const AuthProvider = ({ children }) => {
       })
       setUsers(prev => prev.map(u => u.id === data.user.id ? data.user : u))
       setCurrentUser(data.user)
+      setSessionClosedNotice(null)
       return data.user
     } catch (err) {
       if (err.message.includes('confirmar tu cuenta')) {
@@ -213,10 +255,14 @@ export const AuthProvider = ({ children }) => {
         u.id === userId ? { ...u, isBlocked: nextBlocked, failedLoginAttempts: nextAttempts } : u
       )
     )
-    if (currentUser && currentUser.id === userId) {
-      setCurrentUser(prev => ({ ...prev, isBlocked: nextBlocked, failedLoginAttempts: nextAttempts }))
-    }
     persistUserUpdate(userId, nextBlocked ? { isBlocked: true } : { isBlocked: false, failedLoginAttempts: 0 })
+    if (currentUser && currentUser.id === userId) {
+      if (nextBlocked) {
+        forceCloseBlockedSession()
+      } else {
+        setCurrentUser(prev => ({ ...prev, isBlocked: false, failedLoginAttempts: 0 }))
+      }
+    }
   }
 
   const adminResetUserPassword = (userId, newPassword) => {
@@ -233,10 +279,14 @@ export const AuthProvider = ({ children }) => {
 
   const switchAccountQuick = (userId) => {
     const target = users.find(u => u.id === userId)
-    if (target) {
-      setCurrentUser(target)
-      persistSession(target.id)
+    if (!target) return
+    if (target.isBlocked) {
+      setSessionClosedNotice('Esta cuenta está bloqueada. Contacta al soporte técnico para recibir ayuda.')
+      return
     }
+    setCurrentUser(target)
+    setSessionClosedNotice(null)
+    persistSession(target.id)
   }
 
   return (
@@ -246,6 +296,8 @@ export const AuthProvider = ({ children }) => {
         refreshUsers,
         currentUser,
         isLoadingAuth,
+        sessionClosedNotice,
+        clearSessionClosedNotice,
         pendingVerification,
         setPendingVerification,
         resetPasswordTokenData,

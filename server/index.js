@@ -407,6 +407,30 @@ app.post('/api/auth/resend-verification', async (req, res) => {
 })
 
 const MAX_FAILED_LOGIN_ATTEMPTS = 3
+const BLOCKED_ACCOUNT_LOGIN_MESSAGE =
+  'Esta cuenta está bloqueada. Contacta al soporte técnico para recibir ayuda.'
+
+const getStoredSessionUserId = () => {
+  const row = queryOne('SELECT value FROM settings WHERE key = ?', ['current_user_id'])
+  if (!row || !row.value) return null
+  try {
+    return JSON.parse(row.value)
+  } catch (e) {
+    return null
+  }
+}
+
+const clearStoredSessionIfMatches = (userId) => {
+  const activeId = getStoredSessionUserId()
+  if (activeId && activeId === userId) {
+    runStatement(
+      'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+      ['current_user_id', JSON.stringify(null)]
+    )
+    return true
+  }
+  return false
+}
 
 app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body
@@ -417,8 +441,9 @@ app.post('/api/auth/login', async (req, res) => {
   }
 
   if (userRow.is_blocked) {
+    clearStoredSessionIfMatches(userRow.id)
     return res.status(403).json({
-      error: 'Esta cuenta está bloqueada. Contacta al administrador para desbloquearla.',
+      error: BLOCKED_ACCOUNT_LOGIN_MESSAGE,
       isBlocked: true
     })
   }
@@ -431,8 +456,9 @@ app.post('/api/auth/login', async (req, res) => {
         'UPDATE users SET failed_login_attempts = ?, is_blocked = 1 WHERE id = ?',
         [nextAttempts, userRow.id]
       )
+      clearStoredSessionIfMatches(userRow.id)
       return res.status(403).json({
-        error: `Tu cuenta ha sido bloqueada tras ${MAX_FAILED_LOGIN_ATTEMPTS} intentos fallidos de inicio de sesión. Contacta al administrador para desbloquearla.`,
+        error: `Tu cuenta ha sido bloqueada tras ${MAX_FAILED_LOGIN_ATTEMPTS} intentos fallidos de inicio de sesión. Contacta al soporte técnico para desbloquearla.`,
         isBlocked: true,
         failedLoginAttempts: nextAttempts,
         remainingAttempts: 0
@@ -618,17 +644,49 @@ app.patch('/api/users/:id', async (req, res) => {
       id
     ]
   )
-  res.json(sanitizeUser(mapped))
+  const sessionInvalidated = mapped.isBlocked ? clearStoredSessionIfMatches(id) : false
+  res.json({ ...sanitizeUser(mapped), sessionInvalidated })
 })
 
 app.get('/api/session', (req, res) => {
-  const row = queryOne('SELECT value FROM settings WHERE key = ?', ['current_user_id'])
-  const userId = row ? JSON.parse(row.value) : null
+  const userId = getStoredSessionUserId()
+  if (!userId) {
+    return res.json({ currentUserId: null })
+  }
+
+  const userRow = queryOne('SELECT id, is_blocked FROM users WHERE id = ?', [userId])
+  if (!userRow) {
+    clearStoredSessionIfMatches(userId)
+    return res.json({ currentUserId: null })
+  }
+
+  if (userRow.is_blocked) {
+    clearStoredSessionIfMatches(userId)
+    return res.json({
+      currentUserId: null,
+      sessionClosedReason: 'account_blocked',
+      message: 'Tu sesión se cerró porque tu cuenta fue bloqueada. Contacta al soporte técnico.'
+    })
+  }
+
   res.json({ currentUserId: userId })
 })
 
 app.put('/api/session', (req, res) => {
   const { currentUserId } = req.body
+  if (currentUserId) {
+    const userRow = queryOne('SELECT id, is_blocked FROM users WHERE id = ?', [currentUserId])
+    if (!userRow) {
+      return res.status(404).json({ error: 'Usuario no encontrado.' })
+    }
+    if (userRow.is_blocked) {
+      clearStoredSessionIfMatches(currentUserId)
+      return res.status(403).json({
+        error: BLOCKED_ACCOUNT_LOGIN_MESSAGE,
+        isBlocked: true
+      })
+    }
+  }
   runStatement(
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
     ['current_user_id', JSON.stringify(currentUserId || null)]

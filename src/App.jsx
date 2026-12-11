@@ -29,7 +29,14 @@ import { PublicShareView } from './components/shares/PublicShareView'
 import { STORAGE_PLANS } from './data/initialData'
 
 const AppContent = () => {
-  const { currentUser, users, verifyAccount, isLoadingAuth } = useAuth()
+  const {
+    currentUser,
+    users,
+    verifyAccount,
+    isLoadingAuth,
+    sessionClosedNotice,
+    clearSessionClosedNotice
+  } = useAuth()
   const {
     files,
     folders,
@@ -93,6 +100,15 @@ const AppContent = () => {
       setIsForgotPasswordOpen(true)
     }
   }, [])
+
+  useEffect(() => {
+    if (sessionClosedNotice) {
+      setActiveView('files')
+      setIsProfileOpen(false)
+      setIsUpgradeOpen(false)
+      setIsLoginOpen(true)
+    }
+  }, [sessionClosedNotice])
 
   if (isLoadingAuth || isLoadingFiles) {
     return (
@@ -331,9 +347,18 @@ const AppContent = () => {
 
       <LoginModal
         isOpen={isLoginOpen}
-        onClose={() => setIsLoginOpen(false)}
-        onOpenRegister={() => setIsRegisterOpen(true)}
-        onOpenForgotPassword={() => setIsForgotPasswordOpen(true)}
+        onClose={() => {
+          setIsLoginOpen(false)
+          clearSessionClosedNotice()
+        }}
+        onOpenRegister={() => {
+          clearSessionClosedNotice()
+          setIsRegisterOpen(true)
+        }}
+        onOpenForgotPassword={() => {
+          clearSessionClosedNotice()
+          setIsForgotPasswordOpen(true)
+        }}
         onOpenVerify={(email) => handleOpenVerifyModal(email)}
       />
 
