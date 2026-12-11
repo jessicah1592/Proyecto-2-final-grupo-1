@@ -50,6 +50,10 @@ export const FilePreviewModal = ({ file, isOpen, onClose, onShare }) => {
   if (!isOpen || !file) return null
 
   const handleDownload = () => {
+    if (file.isRestricted) {
+      alert(`Descarga bloqueada: archivo restringido por moderación. Motivo: ${file.restrictionReason || 'Contenido sujeto a moderación.'}`)
+      return
+    }
     downloadBlob(file.url || file.content, file.name, file.mimeType)
   }
 
@@ -248,7 +252,13 @@ export const FilePreviewModal = ({ file, isOpen, onClose, onShare }) => {
 
             <button
               onClick={handleDownload}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl shadow-sm transition-colors"
+              disabled={file.isRestricted}
+              title={file.isRestricted ? 'Descarga bloqueada por moderación' : 'Descargar archivo'}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl shadow-sm transition-colors ${
+                file.isRestricted
+                  ? 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none'
+                  : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+              }`}
             >
               <Download className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Descargar</span>

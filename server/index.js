@@ -51,7 +51,7 @@ const buildEmailHtml = ({ subject, body, token, actionUrl, type, originalRecipie
       </div>
       <div style="background:#ffffff;padding:24px;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 12px 12px;">
         ${originalRecipient ? `<p style="background:#eef2ff;color:#3730a3;padding:8px 12px;border-radius:8px;font-size:12px;margin-top:0;"><strong>Cuenta de prueba registrada:</strong> ${escapeHtml(originalRecipient)}</p>` : ''}
-        <p style="color:#334155;font-size:14px;line-height:1.6;margin-top:0;">${escapeHtml(body)}</p>
+        <p style="color:#334155;font-size:14px;line-height:1.6;margin-top:0;white-space:pre-line;">${escapeHtml(body)}</p>
         ${token ? `
           <div style="margin:20px 0;padding:16px;background:#eef2ff;border:1px solid #c7d2fe;border-radius:10px;text-align:center;">
             <span style="display:block;font-size:11px;color:#4f46e5;font-weight:bold;text-transform:uppercase;">Código de verificación</span>
@@ -680,9 +680,126 @@ app.patch('/api/folders/:id', (req, res) => {
   res.json(mapped)
 })
 
-app.delete('/api/folders/:id', (req, res) => {
-  runStatement('DELETE FROM folders WHERE id = ?', [req.params.id])
-  res.json({ deleted: true })
+const isTruthyFlag = (value) => ['1', 'true', 'yes'].includes(String(value || '').toLowerCase())
+
+// Valida que quien ejecuta una acción de moderación sea un administrador activo
+const resolveAdminActor = (actorId) => {
+  const id = String(actorId || '').trim()
+  if (!id) return null
+  const actor = queryOne('SELECT id, name, role, is_blocked FROM users WHERE id = ?', [id])
+  if (!actor || actor.role !== 'admin' || actor.is_blocked) return null
+  return actor
+}
+
+// Genera y persiste (y envía por correo) una notificación de moderación al propietario del recurso
+const notifyOwnerOfModeration = async ({ ownerId, actor, resourceType, resourceName, action, reason, details = '' }) => {
+  const owner = ownerId ? queryOne('SELECT id, name, email FROM users WHERE id = ?', [ownerId]) : null
+  if (!owner) return { record: null, skipped: 'owner_not_found' }
+  // Si el admin modera un recurso propio no se envía una notificación redundante
+  if (actor && owner.id === actor.id) return { record: null, skipped: 'owner_is_actor' }
+
+  const typeLabel = resourceType === 'folder' ? 'carpeta' : 'archivo'
+  const typeTitle = resourceType === 'folder' ? 'Carpeta' : 'Archivo'
+  const subject = `Moderación CloudBox: ${typeTitle.toLowerCase()} ${action.toLowerCase()}`
+  const body = [
+    `Hola ${owner.name}, un administrador de CloudBox aplicó una acción de moderación sobre tu ${typeLabel}.`,
+    `Recurso: ${resourceName}`,
+    `Tipo: ${typeTitle}`,
+    `Acción: ${action}`,
+    `Motivo: ${reason}`,
+    details,
+    action === 'Restringido'
+      ? 'Mientras el recurso esté restringido no podrá descargarse ni compartirse mediante enlaces públicos.'
+      : 'Esta acción es definitiva. Si crees que se trata de un error, contacta al administrador.'
+  ].filter(Boolean).join('\n')
+
+  const record = await dispatchAndStoreEmail({
+    to: owner.email,
+    subject,
+    type: 'MODERATION',
+    body,
+    token: null,
+    actionUrl: null
+  })
+  return { record, skipped: null }
+}
+
+const collectFolderTreeIds = (rootId) => {
+  const all = queryAll('SELECT id, parent_id FROM folders')
+  const ids = [rootId]
+  for (let i = 0; i < ids.length; i++) {
+    all.forEach(f => {
+      if (f.parent_id === ids[i] && !ids.includes(f.id)) ids.push(f.id)
+    })
+  }
+  return ids
+}
+
+app.delete('/api/folders/:id', async (req, res) => {
+  const { id } = req.params
+
+  if (!isTruthyFlag(req.query.moderation)) {
+    runStatement('DELETE FROM folders WHERE id = ?', [id])
+    return res.json({ deleted: true })
+  }
+
+  // Eliminación definitiva por moderación (solo administradores, con motivo obligatorio)
+  const actor = resolveAdminActor(req.query.actorId)
+  if (!actor) {
+    return res.status(403).json({ error: 'Solo un administrador puede eliminar contenido por moderación.' })
+  }
+  const reason = String(req.query.reason || '').trim()
+  if (!reason) {
+    return res.status(400).json({ error: 'Debes indicar el motivo de la eliminación.' })
+  }
+  const folder = queryOne('SELECT * FROM folders WHERE id = ?', [id])
+  if (!folder) return res.status(404).json({ error: 'Carpeta no encontrada' })
+
+  const folderIds = collectFolderTreeIds(id)
+  const folderPlaceholders = folderIds.map(() => '?').join(',')
+  const containedFiles = queryAll(`SELECT id FROM files WHERE folder_id IN (${folderPlaceholders})`, folderIds)
+  const fileIds = containedFiles.map(f => f.id)
+
+  fileIds.forEach(fid => {
+    runStatement('DELETE FROM download_links WHERE target_id = ?', [fid])
+    runStatement('DELETE FROM files WHERE id = ?', [fid])
+  })
+  folderIds.forEach(fid => {
+    runStatement('DELETE FROM download_links WHERE target_id = ?', [fid])
+    runStatement('DELETE FROM folders WHERE id = ?', [fid])
+  })
+
+  const details = fileIds.length > 0 || folderIds.length > 1
+    ? `Contenido eliminado junto con la carpeta: ${fileIds.length} archivo(s) y ${folderIds.length - 1} subcarpeta(s).`
+    : ''
+  const { record, skipped } = await notifyOwnerOfModeration({
+    ownerId: folder.user_id,
+    actor,
+    resourceType: 'folder',
+    resourceName: folder.name,
+    action: 'Eliminado',
+    reason,
+    details
+  })
+
+  res.json({
+    deleted: true,
+    deletedFolders: folderIds,
+    deletedFiles: fileIds,
+    notification: record,
+    notificationSkipped: skipped
+  })
+})
+
+// Estado liviano de moderaci\u00f3n (sin contenido de archivos) para sincronizaci\u00f3n peri\u00f3dica del cliente
+app.get('/api/files-state', (req, res) => {
+  const files = queryAll('SELECT id, is_restricted, restriction_reason FROM files').map(f => ({
+    id: f.id,
+    isRestricted: Boolean(f.is_restricted),
+    restrictionReason: f.restriction_reason || null
+  }))
+  const folderIds = queryAll('SELECT id FROM folders').map(f => f.id)
+  res.json({ files, folderIds })
 })
 
 app.get('/api/files', (req, res) => {
@@ -716,12 +833,50 @@ app.post('/api/files', (req, res) => {
   res.json(f)
 })
 
-app.patch('/api/files/:id', (req, res) => {
+app.patch('/api/files/:id', async (req, res) => {
   const { id } = req.params
   const existing = queryOne('SELECT * FROM files WHERE id = ?', [id])
   if (!existing) return res.status(404).json({ error: 'Archivo no encontrado' })
 
-  const mapped = { ...mapFile(existing), ...req.body }
+  const { actorId, ...changes } = req.body || {}
+  const wasRestricted = Boolean(existing.is_restricted)
+  const nextRestricted = changes.isRestricted === undefined ? wasRestricted : Boolean(changes.isRestricted)
+  let nextReason = changes.restrictionReason === undefined
+    ? existing.restriction_reason || null
+    : (String(changes.restrictionReason || '').trim() || null)
+  if (nextRestricted && !nextReason) nextReason = 'Restringido por moderación del administrador.'
+  if (!nextRestricted) nextReason = null
+
+  const restrictionChanged =
+    nextRestricted !== wasRestricted ||
+    (nextRestricted && nextReason !== (existing.restriction_reason || null))
+
+  // Solo un administrador puede restringir o habilitar archivos
+  const actor = restrictionChanged ? resolveAdminActor(actorId) : null
+  if (restrictionChanged && !actor) {
+    return res.status(403).json({ error: 'Solo un administrador puede restringir o habilitar archivos.' })
+  }
+
+  // Un archivo restringido no puede registrar nuevas descargas (directas ni por enlace público)
+  if (
+    wasRestricted &&
+    nextRestricted &&
+    changes.downloadsCount !== undefined &&
+    Number(changes.downloadsCount) > Number(existing.downloads_count || 0)
+  ) {
+    return res.status(403).json({
+      error: `Descarga bloqueada: archivo restringido por moderación. Motivo: ${existing.restriction_reason || 'Contenido sujeto a moderación.'}`,
+      isRestricted: true,
+      restrictionReason: existing.restriction_reason || null
+    })
+  }
+
+  const mapped = {
+    ...mapFile(existing),
+    ...changes,
+    isRestricted: nextRestricted,
+    restrictionReason: nextReason
+  }
   runStatement(
     `UPDATE files SET folder_id = ?, name = ?, is_deleted = ?, deleted_at = ?, is_restricted = ?, restriction_reason = ?, downloads_count = ? WHERE id = ?`,
     [
@@ -735,12 +890,58 @@ app.patch('/api/files/:id', (req, res) => {
       id
     ]
   )
-  res.json(mapped)
+
+  let notification = null
+  let notificationSkipped = null
+  if (restrictionChanged && nextRestricted) {
+    const result = await notifyOwnerOfModeration({
+      ownerId: existing.user_id,
+      actor,
+      resourceType: 'file',
+      resourceName: existing.name,
+      action: 'Restringido',
+      reason: nextReason
+    })
+    notification = result.record
+    notificationSkipped = result.skipped
+  }
+
+  res.json({ ...mapped, notification, notificationSkipped })
 })
 
-app.delete('/api/files/:id', (req, res) => {
-  runStatement('DELETE FROM files WHERE id = ?', [req.params.id])
-  res.json({ deleted: true })
+app.delete('/api/files/:id', async (req, res) => {
+  const { id } = req.params
+
+  if (!isTruthyFlag(req.query.moderation)) {
+    runStatement('DELETE FROM files WHERE id = ?', [id])
+    return res.json({ deleted: true })
+  }
+
+  // Eliminación definitiva por moderación (solo administradores, con motivo obligatorio)
+  const actor = resolveAdminActor(req.query.actorId)
+  if (!actor) {
+    return res.status(403).json({ error: 'Solo un administrador puede eliminar contenido por moderación.' })
+  }
+  const reason = String(req.query.reason || '').trim()
+  if (!reason) {
+    return res.status(400).json({ error: 'Debes indicar el motivo de la eliminación.' })
+  }
+  const file = queryOne('SELECT * FROM files WHERE id = ?', [id])
+  if (!file) return res.status(404).json({ error: 'Archivo no encontrado' })
+
+  runStatement('DELETE FROM download_links WHERE target_id = ?', [id])
+  runStatement('DELETE FROM files WHERE id = ?', [id])
+
+  const { record, skipped } = await notifyOwnerOfModeration({
+    ownerId: file.user_id,
+    actor,
+    resourceType: 'file',
+    resourceName: file.name,
+    action: 'Eliminado',
+    reason
+  })
+
+  res.json({ deleted: true, notification: record, notificationSkipped: skipped })
 })
 
 app.get('/api/download-links', (req, res) => {
@@ -774,6 +975,18 @@ app.patch('/api/download-links/:id', (req, res) => {
   const { id } = req.params
   const existing = queryOne('SELECT * FROM download_links WHERE id = ?', [id])
   if (!existing) return res.status(404).json({ error: 'Enlace no encontrado' })
+
+  // Un enlace público a un archivo restringido no puede registrar descargas
+  if (existing.target_type === 'file') {
+    const target = queryOne('SELECT name, is_restricted, restriction_reason FROM files WHERE id = ?', [existing.target_id])
+    if (target && target.is_restricted) {
+      return res.status(403).json({
+        error: `Descarga bloqueada: "${target.name}" está restringido por moderación. Motivo: ${target.restriction_reason || 'Contenido sujeto a moderación.'}`,
+        isRestricted: true,
+        restrictionReason: target.restriction_reason || null
+      })
+    }
+  }
 
   const mapped = { ...mapLink(existing), ...req.body }
   runStatement(

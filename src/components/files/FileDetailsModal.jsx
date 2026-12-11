@@ -14,7 +14,13 @@ export const FileDetailsModal = ({ file, isOpen, onClose }) => {
   const owner = users.find(u => u.id === file.userId)
   const activeLinks = downloadLinks.filter(l => l.targetType === 'file' && l.targetId === file.id)
 
+  const restrictedMessage = `Descarga bloqueada: archivo restringido por moderación. Motivo: ${file.restrictionReason || 'Contenido sujeto a moderación.'}`
+
   const handleDownload = () => {
+    if (file.isRestricted) {
+      alert(restrictedMessage)
+      return
+    }
     downloadBlob(file.url || file.content, file.name, file.mimeType)
   }
 
@@ -109,7 +115,10 @@ export const FileDetailsModal = ({ file, isOpen, onClose }) => {
                 <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-rose-500" />
                 <div>
                   <p className="font-bold">Restringido por el Administrador</p>
-                  <p className="text-[11px] text-rose-600">{file.restrictionReason || 'Contenido sujeto a moderación.'}</p>
+                  <p className="text-[11px] text-rose-600">Motivo: {file.restrictionReason || 'Contenido sujeto a moderación.'}</p>
+                  <p className="text-[11px] text-rose-600 mt-1">
+                    La descarga directa y el acceso mediante enlaces públicos están bloqueados mientras el archivo siga restringido.
+                  </p>
                 </div>
               </div>
             )}
@@ -118,10 +127,16 @@ export const FileDetailsModal = ({ file, isOpen, onClose }) => {
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
             <button
               onClick={handleDownload}
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-sm flex items-center gap-1.5"
+              disabled={file.isRestricted}
+              title={file.isRestricted ? restrictedMessage : 'Descargar archivo'}
+              className={`px-4 py-2 font-semibold text-xs rounded-xl shadow-sm flex items-center gap-1.5 ${
+                file.isRestricted
+                  ? 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none'
+                  : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+              }`}
             >
               <Download className="w-3.5 h-3.5" />
-              <span>Descargar Archivo</span>
+              <span>{file.isRestricted ? 'Descarga bloqueada' : 'Descargar Archivo'}</span>
             </button>
             <button
               onClick={onClose}

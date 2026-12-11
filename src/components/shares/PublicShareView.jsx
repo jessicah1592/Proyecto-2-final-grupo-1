@@ -15,7 +15,8 @@ import {
   ShieldCheck,
   KeyRound,
   ArrowRight,
-  Eye
+  Eye,
+  ShieldAlert
 } from 'lucide-react'
 import { formatBytes, formatDate, downloadBlob, stopMediaElement } from '../../utils/helpers'
 
@@ -157,15 +158,19 @@ export const PublicShareView = ({
   }
 
   const folderFiles = isFolder ? files.filter(f => f.folderId === folder?.id && !f.isDeleted) : []
+  const downloadableFolderFiles = folderFiles.filter(f => !f.isRestricted)
+  const restrictedFolderFiles = folderFiles.filter(f => f.isRestricted)
   const owner = users.find(u => u.id === link.userId)
+  const restrictedReasonOf = (target) => target?.restrictionReason || 'Contenido sujeto a moderación.'
 
   const handleDownloadSingle = (targetFile) => {
+    if (targetFile?.isRestricted) return
     onRecordDownload(link.id)
     downloadBlob(targetFile.url || targetFile.content, targetFile.name, targetFile.mimeType)
   }
 
   const handleDownloadAllFolder = () => {
-    folderFiles.forEach(f => {
+    downloadableFolderFiles.forEach(f => {
       handleDownloadSingle(f)
     })
   }
@@ -207,7 +212,7 @@ export const PublicShareView = ({
               </div>
             </div>
 
-            {!isFolder && file && (
+            {!isFolder && file && !file.isRestricted && (
               <button
                 onClick={() => handleDownloadSingle(file)}
                 className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl font-bold text-sm shadow-md shadow-indigo-200 flex items-center justify-center gap-2 shrink-0 transition-transform hover:scale-105"
@@ -217,19 +222,43 @@ export const PublicShareView = ({
               </button>
             )}
 
-            {isFolder && folderFiles.length > 0 && (
+            {!isFolder && file && file.isRestricted && (
+              <button
+                disabled
+                title={`Descarga bloqueada: ${restrictedReasonOf(file)}`}
+                className="px-6 py-3 bg-slate-200 text-slate-400 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 shrink-0 cursor-not-allowed"
+              >
+                <ShieldAlert className="w-5 h-5" />
+                <span>Descarga bloqueada</span>
+              </button>
+            )}
+
+            {isFolder && downloadableFolderFiles.length > 0 && (
               <button
                 onClick={handleDownloadAllFolder}
                 className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl font-bold text-sm shadow-md shadow-indigo-200 flex items-center justify-center gap-2 shrink-0 transition-transform hover:scale-105"
               >
                 <Download className="w-5 h-5" />
-                <span>Descargar Todo ({folderFiles.length} archivos)</span>
+                <span>Descargar Todo ({downloadableFolderFiles.length} archivos)</span>
               </button>
             )}
           </div>
 
           <div className="py-6">
-            {!isFolder && file && (
+            {!isFolder && file && file.isRestricted && (
+              <div className="p-5 bg-rose-50 border border-rose-200 rounded-2xl text-rose-700 flex items-start gap-3">
+                <ShieldAlert className="w-6 h-6 text-rose-500 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-bold text-sm text-rose-800">Recurso restringido por moderación</p>
+                  <p className="text-xs leading-relaxed">
+                    Este archivo fue restringido por un administrador, por lo que su descarga y visualización mediante enlaces públicos están bloqueadas.
+                  </p>
+                  <p className="text-xs font-semibold">Motivo: {restrictedReasonOf(file)}</p>
+                </div>
+              </div>
+            )}
+
+            {!isFolder && file && !file.isRestricted && (
               <div className="space-y-4">
                 <div className="bg-slate-50 rounded-2xl p-4 border border-slate-200">
                   {file.type === 'image' && file.url && (
@@ -287,6 +316,15 @@ export const PublicShareView = ({
                   Archivos en esta carpeta ({folderFiles.length})
                 </h3>
 
+                {restrictedFolderFiles.length > 0 && (
+                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-[11px] text-rose-700 flex items-start gap-2">
+                    <ShieldAlert className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                    <span>
+                      {restrictedFolderFiles.length} archivo(s) de esta carpeta están restringidos por moderación y no se pueden descargar.
+                    </span>
+                  </div>
+                )}
+
                 {folderFiles.length === 0 ? (
                   <p className="p-8 text-center text-xs text-slate-400 bg-slate-50 rounded-2xl border border-slate-200">
                     Esta carpeta no contiene archivos públicos actualmente.
@@ -303,13 +341,20 @@ export const PublicShareView = ({
                           </div>
                         </div>
 
-                        <button
-                          onClick={() => handleDownloadSingle(f)}
-                          className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-xl flex items-center gap-1.5 transition-colors shrink-0 ml-3"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>Descargar</span>
-                        </button>
+                        {f.isRestricted ? (
+                          <div className="px-3 py-1.5 bg-rose-50 text-rose-700 text-[11px] font-bold rounded-xl flex items-center gap-1.5 shrink-0 ml-3 max-w-[45%]" title={`Motivo: ${restrictedReasonOf(f)}`}>
+                            <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">Restringido: {restrictedReasonOf(f)}</span>
+                          </div>
+                        ) : (
+                          <button
+                            onClick={() => handleDownloadSingle(f)}
+                            className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold rounded-xl flex items-center gap-1.5 transition-colors shrink-0 ml-3"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Descargar</span>
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>

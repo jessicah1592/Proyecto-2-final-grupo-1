@@ -6,7 +6,7 @@ import { apiRequest } from '../utils/api'
 const AuthContext = createContext(null)
 
 export const AuthProvider = ({ children }) => {
-  const { addEmailRecord } = useEmail()
+  const { addEmailRecord, refreshEmails } = useEmail()
 
   const [users, setUsers] = useState([])
   const [currentUser, setCurrentUser] = useState(null)
@@ -39,6 +39,13 @@ export const AuthProvider = ({ children }) => {
       isMounted = false
     }
   }, [])
+
+  // Mientras hay sesión, recarga el buzón para mostrar avisos de moderación dirigidos al usuario
+  useEffect(() => {
+    if (!currentUser?.email) return
+    const timer = setInterval(() => refreshEmails(currentUser.email), 10000)
+    return () => clearInterval(timer)
+  }, [currentUser?.email])
 
   const refreshUsers = async () => {
     try {

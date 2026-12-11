@@ -47,8 +47,16 @@ export const FileCard = ({ file, isListView, onPreview, onDetails, onShare, onMo
     }
   }
 
+  const restrictedMessage = file.isRestricted
+    ? `Descarga bloqueada: archivo restringido por moderación. Motivo: ${file.restrictionReason || 'Contenido sujeto a moderación.'}`
+    : ''
+
   const handleDownload = (e) => {
     e.stopPropagation()
+    if (file.isRestricted) {
+      alert(restrictedMessage)
+      return
+    }
     downloadBlob(file.url || file.content, file.name, file.mimeType)
   }
 
@@ -85,6 +93,11 @@ export const FileCard = ({ file, isListView, onPreview, onDetails, onShare, onMo
             <p className="text-[11px] text-slate-400">
               {formatBytes(file.size)} • {formatDate(file.createdAt)}
             </p>
+            {file.isRestricted && (
+              <p className="text-[10px] text-rose-600 truncate" title={file.restrictionReason || ''}>
+                Motivo: {file.restrictionReason || 'Contenido sujeto a moderación.'}
+              </p>
+            )}
           </div>
         </div>
 
@@ -98,8 +111,13 @@ export const FileCard = ({ file, isListView, onPreview, onDetails, onShare, onMo
 
           <button
             onClick={handleDownload}
-            title="Descargar archivo"
-            className="p-1.5 text-slate-400 hover:text-indigo-600 hover:bg-slate-100 rounded-lg"
+            disabled={file.isRestricted}
+            title={file.isRestricted ? restrictedMessage : 'Descargar archivo'}
+            className={`p-1.5 rounded-lg ${
+              file.isRestricted
+                ? 'text-slate-300 cursor-not-allowed'
+                : 'text-slate-400 hover:text-indigo-600 hover:bg-slate-100'
+            }`}
           >
             <Download className="w-4 h-4" />
           </button>
@@ -229,10 +247,16 @@ export const FileCard = ({ file, isListView, onPreview, onDetails, onShare, onMo
                     setIsMenuOpen(false)
                     handleDownload(e)
                   }}
-                  className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 text-left font-medium"
+                  disabled={file.isRestricted}
+                  title={file.isRestricted ? restrictedMessage : 'Descargar'}
+                  className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs text-left font-medium ${
+                    file.isRestricted
+                      ? 'text-slate-300 cursor-not-allowed'
+                      : 'text-slate-700 hover:bg-slate-50'
+                  }`}
                 >
-                  <Download className="w-3.5 h-3.5 text-indigo-500" />
-                  <span>Descargar</span>
+                  <Download className={`w-3.5 h-3.5 ${file.isRestricted ? 'text-slate-300' : 'text-indigo-500'}`} />
+                  <span>{file.isRestricted ? 'Descarga bloqueada' : 'Descargar'}</span>
                 </button>
 
                 <button
@@ -304,9 +328,14 @@ export const FileCard = ({ file, isListView, onPreview, onDetails, onShare, onMo
         </h4>
 
         {file.isRestricted && (
-          <div className="mt-1 inline-flex items-center gap-1 text-[10px] bg-rose-100 text-rose-700 font-bold px-1.5 py-0.5 rounded">
-            <ShieldAlert className="w-3 h-3" />
-            <span>Restringido por moderación</span>
+          <div className="mt-1 space-y-0.5">
+            <div className="inline-flex items-center gap-1 text-[10px] bg-rose-100 text-rose-700 font-bold px-1.5 py-0.5 rounded">
+              <ShieldAlert className="w-3 h-3" />
+              <span>Restringido por moderación</span>
+            </div>
+            <p className="text-[10px] text-rose-600 line-clamp-2" title={file.restrictionReason || ''}>
+              Motivo: {file.restrictionReason || 'Contenido sujeto a moderación.'}
+            </p>
           </div>
         )}
       </div>

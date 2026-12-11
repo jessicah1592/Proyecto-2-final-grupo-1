@@ -1,10 +1,17 @@
 import React, { createContext, useContext, useState, useEffect } from 'react'
 import { generateId, generateToken, getFileType } from '../utils/helpers'
 import { apiRequest } from '../utils/api'
+import { useAuth } from './AuthContext'
+import { useEmail } from './EmailContext'
 
 const FileContext = createContext(null)
 
+const MODERATION_SYNC_INTERVAL_MS = 15000
+const LOCAL_RECORD_GRACE_MS = 2 * 60 * 1000
+
 export const FileProvider = ({ children }) => {
+  const { currentUser } = useAuth()
+  const { addEmailRecord } = useEmail()
   const [files, setFiles] = useState([])
   const [folders, setFolders] = useState([])
   const [downloadLinks, setDownloadLinks] = useState([])
@@ -45,6 +52,54 @@ export const FileProvider = ({ children }) => {
       isMounted = false
     }
   }, [])
+
+  // Sincroniza periódicamente el estado de moderación (restricciones y eliminaciones) con el servidor
+  // para que el propietario vea los cambios sin recargar la página.
+  useEffect(() => {
+    if (!currentUser?.id) return
+    let active = true
+    const syncModerationState = async () => {
+      try {
+        const state = await apiRequest('/files-state')
+        if (!active) return
+        const serverFiles = new Map(state.files.map(f => [f.id, f]))
+        const serverFolderIds = new Set(state.folderIds)
+        const now = Date.now()
+        const isRecent = (record) => now - new Date(record.createdAt).getTime() < LOCAL_RECORD_GRACE_MS
+
+        setFiles(prev => {
+          let changed = false
+          const next = prev
+            .filter(f => {
+              if (!serverFiles.has(f.id) && !isRecent(f)) {
+                changed = true
+                return false
+              }
+              return true
+            })
+            .map(f => {
+              const s = serverFiles.get(f.id)
+              if (s && (Boolean(s.isRestricted) !== Boolean(f.isRestricted) || (s.restrictionReason || null) !== (f.restrictionReason || null))) {
+                changed = true
+                return { ...f, isRestricted: Boolean(s.isRestricted), restrictionReason: s.restrictionReason || null }
+              }
+              return f
+            })
+          return changed ? next : prev
+        })
+        setFolders(prev => {
+          const next = prev.filter(f => serverFolderIds.has(f.id) || isRecent(f))
+          return next.length === prev.length ? prev : next
+        })
+      } catch (e) {
+      }
+    }
+    const timer = setInterval(syncModerationState, MODERATION_SYNC_INTERVAL_MS)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [currentUser?.id])
 
   const getUserStorageUsed = (userId) => {
     return files
@@ -320,6 +375,7 @@ export const FileProvider = ({ children }) => {
   const recordDownload = (linkId) => {
     const link = downloadLinks.find(l => l.id === linkId)
     if (!link) return
+    if (link.targetType === 'file' && files.find(f => f.id === link.targetId)?.isRestricted) return
 
     const nextLinkCount = (link.downloadsCount || 0) + 1
     setDownloadLinks(prev => prev.map(l => l.id === linkId ? { ...l, downloadsCount: nextLinkCount } : l))
@@ -339,59 +395,116 @@ export const FileProvider = ({ children }) => {
     }
   }
 
-  const adminRestrictFile = (fileId, reason) => {
-    const textReason = reason || 'Restringido por moderación del administrador.'
+  const adminRestrictFile = async (fileId, reason) => {
+    const textReason = (reason || '').trim() || 'Restringido por moderación del administrador.'
+    const previous = files.find(f => f.id === fileId)
     setFiles(prev => prev.map(f => f.id === fileId ? {
       ...f,
       isRestricted: true,
       restrictionReason: textReason
     } : f))
-    apiRequest(`/files/${fileId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ isRestricted: true, restrictionReason: textReason })
-    }).catch(() => {})
+    try {
+      const result = await apiRequest(`/files/${fileId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          isRestricted: true,
+          restrictionReason: textReason,
+          actorId: currentUser?.id
+        })
+      })
+      if (result?.notification) addEmailRecord(result.notification)
+      return result
+    } catch (err) {
+      setFiles(prev => prev.map(f => f.id === fileId ? {
+        ...f,
+        isRestricted: Boolean(previous?.isRestricted),
+        restrictionReason: previous?.restrictionReason || null
+      } : f))
+      alert(err.message || 'No se pudo restringir el archivo.')
+      return null
+    }
   }
 
-  const adminUnrestrictFile = (fileId) => {
+  const adminUnrestrictFile = async (fileId) => {
+    const previous = files.find(f => f.id === fileId)
     setFiles(prev => prev.map(f => f.id === fileId ? {
       ...f,
       isRestricted: false,
       restrictionReason: null
     } : f))
-    apiRequest(`/files/${fileId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ isRestricted: false, restrictionReason: null })
-    }).catch(() => {})
+    try {
+      return await apiRequest(`/files/${fileId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          isRestricted: false,
+          restrictionReason: null,
+          actorId: currentUser?.id
+        })
+      })
+    } catch (err) {
+      setFiles(prev => prev.map(f => f.id === fileId ? {
+        ...f,
+        isRestricted: Boolean(previous?.isRestricted),
+        restrictionReason: previous?.restrictionReason || null
+      } : f))
+      alert(err.message || 'No se pudo habilitar el archivo.')
+      return null
+    }
   }
 
-  const adminDeleteFilePermanently = (fileId) => {
-    setFiles(prev => prev.filter(f => f.id !== fileId))
-    setDownloadLinks(prev => prev.filter(l => !(l.targetType === 'file' && l.targetId === fileId)))
-    apiRequest(`/files/${fileId}`, { method: 'DELETE' }).catch(() => {})
-    apiRequest(`/download-links/by-target/${fileId}`, { method: 'DELETE' }).catch(() => {})
+  const moderationDeleteQuery = (reason) =>
+    `?moderation=1&actorId=${encodeURIComponent(currentUser?.id || '')}&reason=${encodeURIComponent(reason)}`
+
+  const adminDeleteFilePermanently = async (fileId, reason) => {
+    const cleanReason = (reason || '').trim()
+    if (!cleanReason) {
+      alert('Debes indicar el motivo de la eliminación.')
+      return null
+    }
+    try {
+      const result = await apiRequest(`/files/${fileId}${moderationDeleteQuery(cleanReason)}`, {
+        method: 'DELETE'
+      })
+      setFiles(prev => prev.filter(f => f.id !== fileId))
+      setDownloadLinks(prev => prev.filter(l => !(l.targetType === 'file' && l.targetId === fileId)))
+      if (result?.notification) addEmailRecord(result.notification)
+      return result
+    } catch (err) {
+      alert(err.message || 'No se pudo eliminar el archivo.')
+      return null
+    }
   }
 
-  const adminDeleteFolderPermanently = (folderId) => {
-    const folderIdsToDelete = getAllDescendantFolderIds(folderId)
-    const filesToDelete = files.filter(f => folderIdsToDelete.includes(f.folderId))
-    const fileIds = filesToDelete.map(f => f.id)
+  const adminDeleteFolderPermanently = async (folderId, reason) => {
+    const cleanReason = (reason || '').trim()
+    if (!cleanReason) {
+      alert('Debes indicar el motivo de la eliminación.')
+      return null
+    }
+    try {
+      // El servidor elimina la carpeta, sus subcarpetas, archivos y enlaces en una sola operación
+      const result = await apiRequest(`/folders/${folderId}${moderationDeleteQuery(cleanReason)}`, {
+        method: 'DELETE'
+      })
+      const folderIdsToDelete = result?.deletedFolders || getAllDescendantFolderIds(folderId)
+      const fileIds = result?.deletedFiles || files.filter(f => folderIdsToDelete.includes(f.folderId)).map(f => f.id)
 
-    setFolders(prev => prev.filter(f => !folderIdsToDelete.includes(f.id)))
-    setFiles(prev => prev.filter(f => !folderIdsToDelete.includes(f.folderId)))
-    setDownloadLinks(prev => prev.filter(l => {
-      if (l.targetType === 'folder' && folderIdsToDelete.includes(l.targetId)) return false
-      if (l.targetType === 'file' && fileIds.includes(l.targetId)) return false
-      return true
-    }))
-
-    folderIdsToDelete.forEach(id => {
-      apiRequest(`/folders/${id}`, { method: 'DELETE' }).catch(() => {})
-      apiRequest(`/download-links/by-target/${id}`, { method: 'DELETE' }).catch(() => {})
-    })
-    fileIds.forEach(fid => {
-      apiRequest(`/files/${fid}`, { method: 'DELETE' }).catch(() => {})
-      apiRequest(`/download-links/by-target/${fid}`, { method: 'DELETE' }).catch(() => {})
-    })
+      setFolders(prev => prev.filter(f => !folderIdsToDelete.includes(f.id)))
+      setFiles(prev => prev.filter(f => !fileIds.includes(f.id)))
+      setDownloadLinks(prev => prev.filter(l => {
+        if (l.targetType === 'folder' && folderIdsToDelete.includes(l.targetId)) return false
+        if (l.targetType === 'file' && fileIds.includes(l.targetId)) return false
+        return true
+      }))
+      if (currentFolderId && folderIdsToDelete.includes(currentFolderId)) {
+        setCurrentFolderId(null)
+      }
+      if (result?.notification) addEmailRecord(result.notification)
+      return result
+    } catch (err) {
+      alert(err.message || 'No se pudo eliminar la carpeta.')
+      return null
+    }
   }
 
   return (

@@ -55,6 +55,9 @@ export const AdminDashboard = ({ onPreviewFile }) => {
   const [newPasswordInput, setNewPasswordInput] = useState('')
   const [restrictingFileId, setRestrictingFileId] = useState(null)
   const [restrictionReason, setRestrictionReason] = useState('')
+  const [deletingFileId, setDeletingFileId] = useState(null)
+  const [deletingFolderId, setDeletingFolderId] = useState(null)
+  const [deletionReason, setDeletionReason] = useState('')
 
   const filteredUsers = users.filter(u =>
     u.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -78,6 +81,20 @@ export const AdminDashboard = ({ onPreviewFile }) => {
     adminRestrictFile(fileId, restrictionReason.trim())
     setRestrictingFileId(null)
     setRestrictionReason('')
+  }
+
+  const handleDeleteFileSubmit = async (fileId) => {
+    if (!deletionReason.trim()) return
+    await adminDeleteFilePermanently(fileId, deletionReason.trim())
+    setDeletingFileId(null)
+    setDeletionReason('')
+  }
+
+  const handleDeleteFolderSubmit = async (folderId) => {
+    if (!deletionReason.trim()) return
+    await adminDeleteFolderPermanently(folderId, deletionReason.trim())
+    setDeletingFolderId(null)
+    setDeletionReason('')
   }
 
   return (
@@ -351,9 +368,9 @@ export const AdminDashboard = ({ onPreviewFile }) => {
 
                           <button
                             onClick={() => {
-                              if (confirm(`¿Eliminar definitivamente "${file.name}" de la plataforma?`)) {
-                                adminDeleteFilePermanently(file.id)
-                              }
+                              setRestrictingFileId(null)
+                              setDeletionReason('')
+                              setDeletingFileId(file.id)
                             }}
                             className="p-1.5 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-lg"
                             title="Eliminar permanentemente"
@@ -361,6 +378,31 @@ export const AdminDashboard = ({ onPreviewFile }) => {
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
+
+                        {deletingFileId === file.id && (
+                          <div className="mt-2 p-2 bg-rose-50 rounded-xl border border-rose-200 flex items-center gap-2 justify-end">
+                            <input
+                              type="text"
+                              placeholder="Motivo de la eliminación..."
+                              value={deletionReason}
+                              onChange={e => setDeletionReason(e.target.value)}
+                              className="px-2 py-1 bg-white border border-slate-200 rounded text-xs outline-none"
+                            />
+                            <button
+                              onClick={() => handleDeleteFileSubmit(file.id)}
+                              disabled={!deletionReason.trim()}
+                              className="px-2 py-1 bg-rose-600 disabled:bg-slate-300 text-white rounded text-xs font-bold"
+                            >
+                              Eliminar y notificar
+                            </button>
+                            <button
+                              onClick={() => setDeletingFileId(null)}
+                              className="px-2 py-1 bg-slate-200 text-slate-600 rounded text-xs"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        )}
 
                         {restrictingFileId === file.id && (
                           <div className="mt-2 p-2 bg-slate-50 rounded-xl border border-slate-200 flex items-center gap-2 justify-end">
@@ -432,15 +474,39 @@ export const AdminDashboard = ({ onPreviewFile }) => {
                       <td className="p-4 text-right">
                         <button
                           onClick={() => {
-                            if (confirm(`¿Eliminar definitivamente la carpeta "${folder.name}" y todo su contenido?`)) {
-                              adminDeleteFolderPermanently(folder.id)
-                            }
+                            setDeletionReason('')
+                            setDeletingFolderId(folder.id)
                           }}
                           className="px-3 py-1 bg-rose-50 text-rose-600 hover:bg-rose-100 font-bold text-xs rounded-lg inline-flex items-center gap-1"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           <span>Eliminar Definitivamente</span>
                         </button>
+
+                        {deletingFolderId === folder.id && (
+                          <div className="mt-2 p-2 bg-rose-50 rounded-xl border border-rose-200 flex items-center gap-2 justify-end">
+                            <input
+                              type="text"
+                              placeholder="Motivo de la eliminación..."
+                              value={deletionReason}
+                              onChange={e => setDeletionReason(e.target.value)}
+                              className="px-2 py-1 bg-white border border-slate-200 rounded text-xs outline-none"
+                            />
+                            <button
+                              onClick={() => handleDeleteFolderSubmit(folder.id)}
+                              disabled={!deletionReason.trim()}
+                              className="px-2 py-1 bg-rose-600 disabled:bg-slate-300 text-white rounded text-xs font-bold"
+                            >
+                              Eliminar y notificar
+                            </button>
+                            <button
+                              onClick={() => setDeletingFolderId(null)}
+                              className="px-2 py-1 bg-slate-200 text-slate-600 rounded text-xs"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   )

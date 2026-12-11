@@ -9,6 +9,12 @@ export const EmailProvider = ({ children }) => {
   const [isInboxOpen, setIsInboxOpen] = useState(false)
   const [lastNotification, setLastNotification] = useState(null)
   const notifyTimerRef = useRef(null)
+  const emailsRef = useRef([])
+  const hasLoadedRef = useRef(false)
+
+  useEffect(() => {
+    emailsRef.current = emails
+  }, [emails])
 
   useEffect(() => {
     let isMounted = true
@@ -16,6 +22,8 @@ export const EmailProvider = ({ children }) => {
       try {
         const dbEmails = await apiRequest('/emails')
         if (isMounted) {
+          emailsRef.current = dbEmails
+          hasLoadedRef.current = true
           setEmails(dbEmails)
         }
       } catch (e) {
@@ -41,6 +49,29 @@ export const EmailProvider = ({ children }) => {
     notifyTimerRef.current = setTimeout(() => {
       setLastNotification(null)
     }, 10000)
+  }
+
+  // Recarga el buzón desde el servidor y avisa si llegó una notificación de moderación para `notifyTo`
+  const refreshEmails = async (notifyTo) => {
+    if (!hasLoadedRef.current) return
+    try {
+      const dbEmails = await apiRequest('/emails')
+      const knownIds = new Set(emailsRef.current.map(e => e.id))
+      const fresh = dbEmails.filter(e => !knownIds.has(e.id))
+      emailsRef.current = dbEmails
+      setEmails(dbEmails)
+      if (notifyTo) {
+        const target = fresh.find(
+          e => e.type === 'MODERATION' && (e.to || '').toLowerCase() === String(notifyTo).toLowerCase()
+        )
+        if (target) {
+          setLastNotification(target)
+          if (notifyTimerRef.current) clearTimeout(notifyTimerRef.current)
+          notifyTimerRef.current = setTimeout(() => setLastNotification(null), 10000)
+        }
+      }
+    } catch (e) {
+    }
   }
 
   const openEmailInInbox = (emailObj) => {
@@ -120,6 +151,7 @@ export const EmailProvider = ({ children }) => {
         lastNotification,
         dismissNotification,
         addEmailRecord,
+        refreshEmails,
         openEmailInInbox,
         sendEmail,
         markAsRead,
