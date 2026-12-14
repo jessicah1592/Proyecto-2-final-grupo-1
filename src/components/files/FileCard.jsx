@@ -19,13 +19,17 @@ import {
   Link2
 } from 'lucide-react'
 import { useFiles } from '../../context/FileContext'
+import { useAuth } from '../../context/AuthContext'
 import { formatBytes, formatDate, downloadBlob } from '../../utils/helpers'
 
 export const FileCard = ({ file, isListView, onPreview, onDetails, onShare, onMoveCopy }) => {
-  const { deleteFile, downloadLinks } = useFiles()
+  const { currentUser } = useAuth()
+  const { deleteFile, downloadLinks, getUserStorageUsed } = useFiles()
   const [isMenuOpen, setIsMenuOpen] = useState(false)
 
   const activeLinks = downloadLinks.filter(l => l.targetType === 'file' && l.targetId === file.id)
+  const copyBlocked = currentUser &&
+    getUserStorageUsed(currentUser.id) + file.size > currentUser.storageLimit
 
   const getFileIcon = () => {
     switch (file.type) {
@@ -180,13 +184,17 @@ export const FileCard = ({ file, isListView, onPreview, onDetails, onShare, onMo
                 </button>
 
                 <button
+                  disabled={copyBlocked}
+                  title={copyBlocked ? 'No hay espacio suficiente para duplicar este archivo.' : 'Duplicar archivo'}
                   onClick={() => {
                     setIsMenuOpen(false)
                     onMoveCopy('copy')
                   }}
-                  className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 text-left font-medium"
+                  className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs text-left font-medium ${
+                    copyBlocked ? 'cursor-not-allowed text-slate-300' : 'text-slate-700 hover:bg-slate-50'
+                  }`}
                 >
-                  <Copy className="w-3.5 h-3.5 text-slate-400" />
+                  <Copy className={`w-3.5 h-3.5 ${copyBlocked ? 'text-slate-300' : 'text-slate-400'}`} />
                   <span>Duplicar archivo</span>
                 </button>
 
@@ -293,13 +301,17 @@ export const FileCard = ({ file, isListView, onPreview, onDetails, onShare, onMo
                 </button>
 
                 <button
+                  disabled={copyBlocked}
+                  title={copyBlocked ? 'No hay espacio suficiente para duplicar este archivo.' : 'Duplicar archivo'}
                   onClick={() => {
                     setIsMenuOpen(false)
                     onMoveCopy('copy')
                   }}
-                  className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 text-left font-medium"
+                  className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs text-left font-medium ${
+                    copyBlocked ? 'cursor-not-allowed text-slate-300' : 'text-slate-700 hover:bg-slate-50'
+                  }`}
                 >
-                  <Copy className="w-3.5 h-3.5 text-slate-400" />
+                  <Copy className={`w-3.5 h-3.5 ${copyBlocked ? 'text-slate-300' : 'text-slate-400'}`} />
                   <span>Duplicar archivo</span>
                 </button>
 

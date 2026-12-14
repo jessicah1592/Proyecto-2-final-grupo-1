@@ -865,8 +865,104 @@ app.get('/api/files', (req, res) => {
   res.json(rows.map(mapFile))
 })
 
+app.get('/api/stats/:userId', (req, res) => {
+  const { userId } = req.params
+  const user = queryOne('SELECT plan, storage_limit FROM users WHERE id = ?', [userId])
+  if (!user) return res.status(404).json({ error: 'No se encontró la cuenta solicitada.' })
+
+  const summary = queryOne(
+    `SELECT COUNT(*) AS file_count, COALESCE(SUM(size), 0) AS used_bytes
+     FROM files WHERE user_id = ? AND is_deleted = 0`,
+    [userId]
+  )
+  const folderCount = queryOne(
+    'SELECT COUNT(*) AS count FROM folders WHERE user_id = ? AND is_deleted = 0',
+    [userId]
+  )
+  const linkSummary = queryOne(
+    `SELECT COUNT(*) AS link_count, COALESCE(SUM(downloads_count), 0) AS total_downloads
+     FROM download_links WHERE user_id = ?`,
+    [userId]
+  )
+  const typeBreakdown = queryAll(
+    `SELECT type, COUNT(*) AS count, COALESCE(SUM(size), 0) AS size
+     FROM files WHERE user_id = ? AND is_deleted = 0 GROUP BY type`,
+    [userId]
+  ).map(item => ({
+    type: item.type,
+    count: Number(item.count),
+    size: Number(item.size)
+  }))
+  const topDownloadedFiles = queryAll(
+    `SELECT id, name, size, type, downloads_count AS downloads
+     FROM files
+     WHERE user_id = ? AND is_deleted = 0 AND downloads_count > 0
+     ORDER BY downloads_count DESC, created_at DESC
+     LIMIT 5`,
+    [userId]
+  ).map(file => ({
+    id: file.id,
+    name: file.name,
+    size: Number(file.size),
+    type: file.type,
+    downloads: Number(file.downloads)
+  }))
+  const topFolder = queryOne(
+    `SELECT folders.id, folders.name, COUNT(files.id) AS file_count
+     FROM folders
+     LEFT JOIN files
+       ON files.folder_id = folders.id
+       AND files.user_id = folders.user_id
+       AND files.is_deleted = 0
+     WHERE folders.user_id = ? AND folders.is_deleted = 0
+     GROUP BY folders.id
+     ORDER BY file_count DESC, folders.name COLLATE NOCASE ASC
+     LIMIT 1`,
+    [userId]
+  )
+
+  res.json({
+    userId,
+    plan: user.plan,
+    storageLimit: Number(user.storage_limit),
+    usedBytes: Number(summary.used_bytes),
+    fileCount: Number(summary.file_count),
+    folderCount: Number(folderCount.count),
+    activeLinks: Number(linkSummary.link_count),
+    totalDownloads: Number(linkSummary.total_downloads),
+    typeBreakdown,
+    topDownloadedFiles,
+    topFolder: topFolder
+      ? { id: topFolder.id, name: topFolder.name, fileCount: Number(topFolder.file_count) }
+      : null
+  })
+})
+
 app.post('/api/files', (req, res) => {
-  const f = req.body
+  const f = req.body || {}
+  const size = Number(f.size)
+  if (!Number.isSafeInteger(size) || size < 0) {
+    return res.status(400).json({ error: 'El tamaño del archivo no es válido.' })
+  }
+
+  const owner = queryOne('SELECT storage_limit FROM users WHERE id = ?', [f.userId])
+  if (!owner) return res.status(404).json({ error: 'No se encontró la cuenta propietaria del archivo.' })
+
+  const storage = queryOne(
+    'SELECT COALESCE(SUM(size), 0) AS used FROM files WHERE user_id = ? AND is_deleted = 0',
+    [f.userId]
+  )
+  const storageUsed = Number(storage?.used || 0)
+  const storageLimit = Number(owner.storage_limit)
+  if (storageUsed + size > storageLimit) {
+    return res.status(409).json({
+      error: 'Almacenamiento insuficiente. Libera espacio o amplía tu plan para continuar.',
+      storageUsed,
+      storageLimit,
+      requestedBytes: size
+    })
+  }
+
   runStatement(
     `INSERT INTO files (id, user_id, folder_id, name, size, type, mime_type, url, content, is_deleted, deleted_at, is_restricted, restriction_reason, downloads_count, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -875,20 +971,20 @@ app.post('/api/files', (req, res) => {
       f.userId,
       f.folderId || null,
       f.name,
-      f.size || 0,
+      size,
       f.type,
       f.mimeType || 'application/octet-stream',
       f.url || null,
       f.content || null,
-      f.isDeleted ? 1 : 0,
-      f.deletedAt || null,
+      0,
+      null,
       f.isRestricted ? 1 : 0,
       f.restrictionReason || null,
       f.downloadsCount || 0,
       f.createdAt
     ]
   )
-  res.json(f)
+  res.json({ ...f, size, isDeleted: false, deletedAt: null })
 })
 
 app.patch('/api/files/:id', async (req, res) => {
@@ -1052,6 +1148,48 @@ app.patch('/api/download-links/:id', (req, res) => {
     [mapped.downloadsCount || 0, id]
   )
   res.json(mapped)
+})
+
+app.post('/api/download-links/:id/record-download', (req, res) => {
+  const { id } = req.params
+  const link = queryOne('SELECT * FROM download_links WHERE id = ?', [id])
+  if (!link) return res.status(404).json({ error: 'Enlace no encontrado' })
+
+  const fileId = link.target_type === 'file'
+    ? link.target_id
+    : link.target_type === 'folder'
+      ? String(req.body?.fileId || '')
+      : ''
+  if (!fileId) return res.status(400).json({ error: 'El enlace no corresponde a un archivo o carpeta válido.' })
+
+  const file = queryOne(
+    `SELECT id, name, folder_id, is_restricted, restriction_reason
+     FROM files WHERE id = ? AND user_id = ? AND is_deleted = 0`,
+    [fileId, link.user_id]
+  )
+  if (!file || (link.target_type === 'file' && file.id !== link.target_id) ||
+      (link.target_type === 'folder' && file.folder_id !== link.target_id)) {
+    return res.status(404).json({ error: 'El archivo no está disponible mediante este enlace.' })
+  }
+  if (file.is_restricted) {
+    return res.status(403).json({
+      error: `Descarga bloqueada: "${file.name}" está restringido por moderación. Motivo: ${file.restriction_reason || 'Contenido sujeto a moderación.'}`,
+      isRestricted: true,
+      restrictionReason: file.restriction_reason || null
+    })
+  }
+
+  runStatement('UPDATE download_links SET downloads_count = downloads_count + 1 WHERE id = ?', [id])
+  runStatement('UPDATE files SET downloads_count = downloads_count + 1 WHERE id = ?', [fileId])
+
+  const updatedLink = queryOne('SELECT downloads_count FROM download_links WHERE id = ?', [id])
+  const updatedFile = queryOne('SELECT downloads_count FROM files WHERE id = ?', [fileId])
+  res.json({
+    linkId: id,
+    downloadsCount: Number(updatedLink.downloads_count),
+    fileId,
+    fileDownloads: Number(updatedFile.downloads_count)
+  })
 })
 
 app.delete('/api/download-links/:id', (req, res) => {

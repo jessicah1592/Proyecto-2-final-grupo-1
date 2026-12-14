@@ -8,7 +8,7 @@ export const INITIAL_USERS = [
     bio: 'Superadministrador de la plataforma CloudBox. Moderación global, auditoría de archivos y control de usuarios.',
     avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80',
     plan: 'enterprise',
-    storageLimit: 536870912000,
+    storageLimit: 1099511627776,
     isVerified: true,
     isBlocked: false,
     createdAt: '2026-01-01T10:00:00.000Z'
@@ -310,7 +310,7 @@ export const INITIAL_CHAT_MESSAGES = [
 export const STORAGE_PLANS = [
   {
     id: 'free',
-    name: 'Plan Básico',
+    name: 'Gratuito',
     tagline: 'Ideal para uso personal cotidiano',
     sizeBytes: 5368709120,
     sizeText: '5 GB',
@@ -324,7 +324,7 @@ export const STORAGE_PLANS = [
   },
   {
     id: 'pro',
-    name: 'Plan Profesional',
+    name: 'Básico',
     tagline: 'Para estudiantes y profesionales exigentes',
     sizeBytes: 53687091200,
     sizeText: '50 GB',
@@ -340,13 +340,13 @@ export const STORAGE_PLANS = [
   },
   {
     id: 'enterprise',
-    name: 'Plan Empresarial',
-    tagline: 'Máxima capacidad sin restricciones',
-    sizeBytes: 536870912000,
-    sizeText: '500 GB',
+    name: 'Premium',
+    tagline: 'Máxima capacidad para tus archivos',
+    sizeBytes: 1099511627776,
+    sizeText: '1 TB',
     price: 24.99,
     features: [
-      '500 GB de almacenamiento ultra rápido',
+      '1 TB de almacenamiento ultra rápido',
       'Múltiples enlaces simultáneos por archivo/carpeta',
       'Auditoría y estadísticas avanzadas en tiempo real',
       'Transferencia de archivos de gran tamaño',

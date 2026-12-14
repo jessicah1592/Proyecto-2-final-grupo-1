@@ -21,6 +21,8 @@ export const FileUploadModal = ({ isOpen, onClose }) => {
   const currentFolder = folders.find(f => f.id === currentFolderId)
   const usedBytes = getUserStorageUsed(currentUser.id)
   const remainingBytes = Math.max(0, currentUser.storageLimit - usedBytes)
+  const selectedBytes = selectedFiles.reduce((sum, file) => sum + file.size, 0)
+  const quotaExceeded = usedBytes > currentUser.storageLimit
 
   const handleDragOver = (e) => {
     e.preventDefault()
@@ -48,9 +50,13 @@ export const FileUploadModal = ({ isOpen, onClose }) => {
 
   const handleFilesSelected = (filesList) => {
     setError('')
-    const totalSelectedSize = filesList.reduce((sum, f) => sum + f.size, 0)
+    const totalSelectedSize = selectedBytes + filesList.reduce((sum, file) => sum + file.size, 0)
+    if (quotaExceeded) {
+      setError('El almacenamiento usado supera el límite de tu plan. Elimina o mueve archivos a la papelera para volver a subir archivos.')
+      return
+    }
     if (totalSelectedSize > remainingBytes) {
-      setError(`El total seleccionado (${formatBytes(totalSelectedSize)}) supera tu espacio disponible (${formatBytes(remainingBytes)}). Amplía tu plan para subir más.`)
+      setError(`El total seleccionado (${formatBytes(totalSelectedSize)}) supera tu espacio disponible (${formatBytes(remainingBytes)}). Libera espacio o amplía tu plan para subir más.`)
       return
     }
     setSelectedFiles(prev => [...prev, ...filesList])
@@ -65,6 +71,10 @@ export const FileUploadModal = ({ isOpen, onClose }) => {
       setError('Por favor selecciona al menos un archivo para subir.')
       return
     }
+    if (quotaExceeded || selectedBytes > remainingBytes) {
+      setError('El almacenamiento usado supera el límite de tu plan o los archivos seleccionados exceden el espacio disponible. Libera espacio antes de subir.')
+      return
+    }
 
     setIsUploading(true)
     setError('')
@@ -77,9 +87,9 @@ export const FileUploadModal = ({ isOpen, onClose }) => {
 
           if (file.type.startsWith('text/') || file.name.endsWith('.json') || file.name.endsWith('.md') || file.name.endsWith('.txt')) {
             reader.readAsText(file)
-            reader.onload = (e) => {
+            reader.onload = async (e) => {
               try {
-                uploadFile({
+                await uploadFile({
                   name: file.name,
                   size: file.size,
                   mimeType: file.type || 'text/plain',
@@ -96,9 +106,9 @@ export const FileUploadModal = ({ isOpen, onClose }) => {
             }
           } else {
             reader.readAsDataURL(file)
-            reader.onload = (e) => {
+            reader.onload = async (e) => {
               try {
-                uploadFile({
+                await uploadFile({
                   name: file.name,
                   size: file.size,
                   mimeType: file.type || 'application/octet-stream',
@@ -168,9 +178,13 @@ export const FileUploadModal = ({ isOpen, onClose }) => {
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => {
+              if (!quotaExceeded) fileInputRef.current?.click()
+            }}
             className={`border-2 border-dashed rounded-2xl p-8 text-center cursor-pointer transition-all ${
-              isDragging
+              quotaExceeded
+                ? 'border-slate-200 bg-slate-100/70 cursor-not-allowed'
+                : isDragging
                 ? 'border-indigo-500 bg-indigo-50/70 scale-[0.99]'
                 : 'border-slate-300 hover:border-indigo-400 bg-slate-50/60 hover:bg-slate-50'
             }`}
@@ -178,6 +192,7 @@ export const FileUploadModal = ({ isOpen, onClose }) => {
             <input
               type="file"
               multiple
+              disabled={quotaExceeded}
               ref={fileInputRef}
               onChange={handleFileChange}
               className="hidden"
@@ -196,8 +211,17 @@ export const FileUploadModal = ({ isOpen, onClose }) => {
               <HardDrive className="w-4 h-4 text-slate-400" />
               <span>Espacio disponible en tu cuenta:</span>
             </span>
-            <span className="font-bold text-slate-700">{formatBytes(remainingBytes)}</span>
+            <span className={`font-bold ${quotaExceeded ? 'text-rose-600' : 'text-slate-700'}`}>
+              {formatBytes(remainingBytes)}
+            </span>
           </div>
+
+          {quotaExceeded && (
+            <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+              Tu uso actual ({formatBytes(usedBytes)}) excede el límite de este plan ({formatBytes(currentUser.storageLimit)}).
+              Libera espacio moviendo archivos a la papelera o eliminándolos definitivamente antes de subir nuevos archivos.
+            </p>
+          )}
 
           {selectedFiles.length > 0 && (
             <div className="space-y-2">
@@ -254,7 +278,7 @@ export const FileUploadModal = ({ isOpen, onClose }) => {
             <button
               type="button"
               onClick={handleUploadSubmit}
-              disabled={isUploading || selectedFiles.length === 0}
+              disabled={isUploading || selectedFiles.length === 0 || quotaExceeded || selectedBytes > remainingBytes}
               className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white font-semibold text-xs rounded-xl shadow-md shadow-indigo-200"
             >
               {isUploading ? 'Procesando...' : `Subir ${selectedFiles.length} Archivo(s)`}

@@ -55,15 +55,18 @@ Sistema web desarrollado con **React**, **Vite** y **Tailwind CSS** para la gest
 
 ### 7. Planes de Almacenamiento y Pago Simulado
 - Planes disponibles:
-  - **Plan Básico**: 5 GB (Gratuito)
-  - **Plan Profesional**: 50 GB ($9.99 / mes)
-  - **Plan Empresarial**: 500 GB ($24.99 / mes)
-- Formulario de pago simulado con tarjeta de crédito/débito, formateo automático y confirmación con actualización instantánea de la cuota de almacenamiento.
+  - **Gratuito**: 5 GB ($0.00 / mes)
+  - **Básico**: 50 GB ($9.99 / mes)
+  - **Premium**: 1 TB ($24.99 / mes)
+- Tabla comparativa con precio, cuota, beneficios y una marca visible para el plan actual.
+- Formulario de pago simulado con tarjeta de crédito/débito; los cambios se guardan para la cuenta activa y la activación del plan gratuito no solicita tarjeta.
+- Si se reduce la cuota por debajo del uso actual, se bloquean nuevas cargas y copias hasta liberar espacio, sin borrar ni restringir la consulta o descarga de los archivos existentes; el servidor también valida la cuota al guardar cada archivo.
 
 ### 8. Panel de Estadísticas Personales
 - Gráfico circular de porcentaje de almacenamiento utilizado vs total disponible.
 - Desglose detallado por tipo de archivo (Imágenes, Videos, Audios, Documentos/PDF, Otros) con peso y porcentaje.
-- Métricas de archivos totales, carpetas, enlaces activos y descargas acumuladas.
+- Archivos más descargados, carpeta con más archivos y métricas de cuenta consultadas directamente desde SQLite.
+- Actualización manual y exportación del informe en CSV, TXT o JSON.
 
 ---
 
@@ -71,9 +74,9 @@ Sistema web desarrollado con **React**, **Vite** y **Tailwind CSS** para la gest
 
 | Rol | Correo Electrónico | Contraseña | Plan |
 | :--- | :--- | :--- | :--- |
-| **Super Administrador** | `admin@cloudbox.com` | `admin123` | Empresarial (500 GB) |
-| **Usuario Pro (Jessica)** | `jessica@ceutec.edu` | `jessica123` | Profesional (50 GB) |
-| **Usuario Básico (Carlos)**| `carlos@cloudbox.com` | `user123` | Básico (5 GB) |
+| **Super Administrador** | `admin@cloudbox.com` | `admin123` | Premium (1 TB) |
+| **Usuario Básico (Jessica)** | `jessica@ceutec.edu` | `jessica123` | Básico (50 GB) |
+| **Usuario Gratuito (Carlos)**| `carlos@cloudbox.com` | `user123` | Gratuito (5 GB) |
 
 *Nota: La barra de navegación superior incluye un selector rápido de cuentas para alternar de forma instantánea entre perfiles sin necesidad de escribir las credenciales.*
 

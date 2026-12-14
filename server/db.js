@@ -328,6 +328,17 @@ export const initDatabase = async () => {
   }
 
   seedInitialData()
+  const legacyPremiumUsers = queryOne(
+    'SELECT COUNT(*) AS count FROM users WHERE plan = ? AND storage_limit = ?',
+    ['enterprise', 536870912000]
+  )
+  if (legacyPremiumUsers?.count > 0) {
+    runStatement(
+      'UPDATE users SET storage_limit = ? WHERE plan = ? AND storage_limit = ?',
+      [1099511627776, 'enterprise', 536870912000]
+    )
+  }
+
   const usersToHash = queryAll('SELECT id, password FROM users')
   let migratedPasswords = false
   for (const row of usersToHash) {

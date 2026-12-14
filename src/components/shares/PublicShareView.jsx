@@ -165,7 +165,9 @@ export const PublicShareView = ({
 
   const handleDownloadSingle = (targetFile) => {
     if (targetFile?.isRestricted) return
-    onRecordDownload(link.id)
+    onRecordDownload(link.id, targetFile.id).catch(error => {
+      alert(error.message || 'No se pudo registrar esta descarga en las estadísticas.')
+    })
     downloadBlob(targetFile.url || targetFile.content, targetFile.name, targetFile.mimeType)
   }
 

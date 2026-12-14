@@ -225,10 +225,10 @@ export const FileProvider = ({ children }) => {
     })
   }
 
-  const uploadFile = ({ name, size, mimeType, content, url, folderId, userId, userStorageLimit }) => {
+  const uploadFile = async ({ name, size, mimeType, content, url, folderId, userId, userStorageLimit }) => {
     const used = getUserStorageUsed(userId)
     if (used + size > userStorageLimit) {
-      throw new Error('Almacenamiento insuficiente. Has alcanzado el límite de tu plan actual. Por favor amplía tu plan.')
+      throw new Error('Almacenamiento insuficiente. Libera espacio o amplía tu plan para continuar.')
     }
 
     const type = getFileType(name, mimeType)
@@ -250,11 +250,11 @@ export const FileProvider = ({ children }) => {
       createdAt: new Date().toISOString()
     }
 
-    setFiles(prev => [newFile, ...prev])
-    apiRequest('/files', {
+    await apiRequest('/files', {
       method: 'POST',
       body: JSON.stringify(newFile)
-    }).catch(() => {})
+    })
+    setFiles(prev => [newFile, ...prev])
     return newFile
   }
 
@@ -311,7 +311,7 @@ export const FileProvider = ({ children }) => {
     }).catch(() => {})
   }
 
-  const duplicateFile = (fileId, targetFolderId, userId, userStorageLimit) => {
+  const duplicateFile = async (fileId, targetFolderId, userId, userStorageLimit) => {
     const original = files.find(f => f.id === fileId)
     if (!original) return
 
@@ -335,11 +335,11 @@ export const FileProvider = ({ children }) => {
       createdAt: new Date().toISOString()
     }
 
-    setFiles(prev => [copy, ...prev])
-    apiRequest('/files', {
+    await apiRequest('/files', {
       method: 'POST',
       body: JSON.stringify(copy)
-    }).catch(() => {})
+    })
+    setFiles(prev => [copy, ...prev])
     return copy
   }
 
@@ -372,27 +372,27 @@ export const FileProvider = ({ children }) => {
     apiRequest(`/download-links/${linkId}`, { method: 'DELETE' }).catch(() => {})
   }
 
-  const recordDownload = (linkId) => {
+  const recordDownload = async (linkId, fileId = null) => {
     const link = downloadLinks.find(l => l.id === linkId)
     if (!link) return
-    if (link.targetType === 'file' && files.find(f => f.id === link.targetId)?.isRestricted) return
+    const targetFileId = link.targetType === 'file' ? link.targetId : fileId
+    if (targetFileId && files.find(f => f.id === targetFileId)?.isRestricted) return
 
-    const nextLinkCount = (link.downloadsCount || 0) + 1
-    setDownloadLinks(prev => prev.map(l => l.id === linkId ? { ...l, downloadsCount: nextLinkCount } : l))
-    apiRequest(`/download-links/${linkId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ downloadsCount: nextLinkCount })
-    }).catch(() => {})
-
-    if (link.targetType === 'file') {
-      const targetFile = files.find(f => f.id === link.targetId)
-      const nextFileCount = (targetFile?.downloadsCount || 0) + 1
-      setFiles(prev => prev.map(f => f.id === link.targetId ? { ...f, downloadsCount: nextFileCount } : f))
-      apiRequest(`/files/${link.targetId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ downloadsCount: nextFileCount })
-      }).catch(() => {})
+    const result = await apiRequest(`/download-links/${linkId}/record-download`, {
+      method: 'POST',
+      body: JSON.stringify({ fileId: targetFileId })
+    })
+    setDownloadLinks(prev => prev.map(item => item.id === linkId
+      ? { ...item, downloadsCount: Math.max(item.downloadsCount || 0, result.downloadsCount) }
+      : item
+    ))
+    if (result.fileId) {
+      setFiles(prev => prev.map(file => file.id === result.fileId
+        ? { ...file, downloadsCount: Math.max(file.downloadsCount || 0, result.fileDownloads) }
+        : file
+      ))
     }
+    return result
   }
 
   const adminRestrictFile = async (fileId, reason) => {

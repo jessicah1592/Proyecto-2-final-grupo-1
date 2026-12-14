@@ -45,6 +45,7 @@ export const Sidebar = ({ activeView, setActiveView, onOpenUpgrade }) => {
   const usedBytes = currentUser ? getUserStorageUsed(currentUser.id) : 0
   const maxBytes = currentUser ? currentUser.storageLimit : 1
   const percentUsed = Math.min(100, Math.round((usedBytes / maxBytes) * 100))
+  const isOverQuota = usedBytes > maxBytes
 
   const toggleFolderExpand = (folderId, e) => {
     e.stopPropagation()
@@ -122,13 +123,17 @@ export const Sidebar = ({ activeView, setActiveView, onOpenUpgrade }) => {
               onMouseLeave={() => setIsNewMenuOpen(false)}
             >
               <button
+                disabled={isOverQuota}
+                title={isOverQuota ? 'Libera espacio antes de subir nuevos archivos.' : 'Subir archivo'}
                 onClick={() => {
                   setIsUploadModalOpen(true)
                   setIsNewMenuOpen(false)
                 }}
-                className="w-full flex items-center gap-3 px-3.5 py-2 text-sm text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 text-left"
+                className={`w-full flex items-center gap-3 px-3.5 py-2 text-sm text-left ${
+                  isOverQuota ? 'cursor-not-allowed text-slate-300' : 'text-slate-700 hover:bg-indigo-50 hover:text-indigo-700'
+                }`}
               >
-                <UploadCloud className="w-4 h-4 text-indigo-500" />
+                <UploadCloud className={`w-4 h-4 ${isOverQuota ? 'text-slate-300' : 'text-indigo-500'}`} />
                 <span>Subir Archivo</span>
               </button>
 

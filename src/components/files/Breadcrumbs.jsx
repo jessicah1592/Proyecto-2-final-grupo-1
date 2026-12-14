@@ -2,7 +2,7 @@ import React from 'react'
 import { ChevronRight, Home, Folder, Plus, UploadCloud, LayoutGrid, List, Filter } from 'lucide-react'
 import { useFiles } from '../../context/FileContext'
 
-export const Breadcrumbs = ({ onNewFolder, onUpload }) => {
+export const Breadcrumbs = ({ onNewFolder, onUpload, isUploadDisabled = false }) => {
   const {
     folders,
     currentFolderId,
@@ -105,7 +105,9 @@ export const Breadcrumbs = ({ onNewFolder, onUpload }) => {
 
         <button
           onClick={onUpload}
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-sm transition-colors"
+          disabled={isUploadDisabled}
+          title={isUploadDisabled ? 'Libera espacio antes de subir nuevos archivos.' : 'Subir archivo'}
+          className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-semibold text-xs rounded-xl shadow-sm transition-colors"
         >
           <UploadCloud className="w-3.5 h-3.5" />
           <span>Subir Archivo</span>

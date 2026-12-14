@@ -25,8 +25,8 @@ import { MoveCopyModal } from './components/files/MoveCopyModal'
 import { ShareLinksModal } from './components/shares/ShareLinksModal'
 import { UpgradeModal } from './components/plans/UpgradeModal'
 import { PaymentModal } from './components/plans/PaymentModal'
+import { PlanComparison } from './components/plans/PlanComparison'
 import { PublicShareView } from './components/shares/PublicShareView'
-import { STORAGE_PLANS } from './data/initialData'
 
 const AppContent = () => {
   const {
@@ -279,51 +279,12 @@ const AppContent = () => {
               {activeView === 'plans' && (
                 <div className="space-y-6">
                   <div>
-                    <h1 className="text-xl font-bold text-slate-800">Planes de Almacenamiento Ampliables</h1>
-                    <p className="text-xs text-slate-500">Elige el plan que mejor se adapte a tus necesidades con pago simulado inmediato</p>
+                    <h1 className="text-xl font-bold text-slate-800">Planes de almacenamiento</h1>
+                    <p className="text-xs text-slate-500">
+                      Compara las cuotas y precios simulados. Tu plan actual aparece destacado.
+                    </p>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                    {STORAGE_PLANS.map(plan => {
-                      const isCurrent = currentUser.plan === plan.id
-                      return (
-                        <div
-                          key={plan.id}
-                          className={`bg-white rounded-3xl p-6 border-2 transition-all flex flex-col justify-between ${plan.popular ? 'border-indigo-600 shadow-lg' : isCurrent ? 'border-emerald-500' : 'border-slate-200'
-                            }`}
-                        >
-                          <div>
-                            <span className="text-xs uppercase font-bold text-slate-400 block">{plan.name}</span>
-                            <div className="flex items-baseline gap-1 my-3">
-                              <span className="text-3xl font-black text-slate-900">${plan.price}</span>
-                              <span className="text-xs text-slate-400">/ mes</span>
-                            </div>
-                            <span className="inline-block mb-4 px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-xs font-bold font-mono">
-                              {plan.sizeText} Almacenamiento
-                            </span>
-                            <ul className="space-y-2 text-xs text-slate-600 mb-6">
-                              {plan.features.map((f, i) => (
-                                <li key={i} className="flex items-center gap-2">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-indigo-600 shrink-0" />
-                                  <span>{f}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-
-                          <button
-                            disabled={isCurrent}
-                            onClick={() => setPlanToPay(plan)}
-                            className={`w-full py-2.5 rounded-xl font-bold text-xs transition-colors ${isCurrent
-                              ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                              : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-md'
-                              }`}
-                          >
-                            {isCurrent ? 'Plan Actual' : `Elegir ${plan.name}`}
-                          </button>
-                        </div>
-                      )
-                    })}
-                  </div>
+                  <PlanComparison onSelectPlan={setPlanToPay} />
                 </div>
               )}
 

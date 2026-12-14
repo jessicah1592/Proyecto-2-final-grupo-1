@@ -232,17 +232,14 @@ export const AuthProvider = ({ children }) => {
     })
   }
 
-  const upgradeUserPlan = (userId, planId, newLimit) => {
-    setUsers(prev => prev.map(u => {
-      if (u.id === userId) {
-        return { ...u, plan: planId, storageLimit: newLimit }
-      }
-      return u
-    }))
-    if (currentUser && currentUser.id === userId) {
-      setCurrentUser(prev => ({ ...prev, plan: planId, storageLimit: newLimit }))
-    }
-    persistUserUpdate(userId, { plan: planId, storageLimit: newLimit })
+  const upgradeUserPlan = async (userId, planId, newLimit) => {
+    const updatedUser = await apiRequest(`/users/${userId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ plan: planId, storageLimit: newLimit })
+    })
+    setUsers(prev => prev.map(user => user.id === userId ? updatedUser : user))
+    setCurrentUser(prev => prev?.id === userId ? updatedUser : prev)
+    return updatedUser
   }
 
   const adminToggleBlockUser = (userId) => {

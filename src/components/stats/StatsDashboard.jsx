@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   BarChart3,
   HardDrive,
@@ -12,38 +12,79 @@ import {
   Layers,
   ArrowUpRight,
   ShieldCheck,
-  TrendingUp
+  TrendingUp,
+  RefreshCw
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
-import { useFiles } from '../../context/FileContext'
 import { formatBytes } from '../../utils/helpers'
+import { apiRequest } from '../../utils/api'
+import { STORAGE_PLANS } from '../../data/initialData'
+
+const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`
+
+const saveExport = (filename, content, type) => {
+  const blob = new Blob([content], { type })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
 
 export const StatsDashboard = ({ onOpenUpgrade }) => {
   const { currentUser } = useAuth()
-  const { files, folders, downloadLinks, getUserStorageUsed } = useFiles()
+  const [stats, setStats] = useState(null)
+  const [isLoadingStats, setIsLoadingStats] = useState(true)
+  const [statsError, setStatsError] = useState('')
+  const [refreshedAt, setRefreshedAt] = useState(null)
+  const requestIdRef = useRef(0)
+
+  const refreshStats = useCallback(async () => {
+    if (!currentUser?.id) return
+
+    const requestId = ++requestIdRef.current
+    setIsLoadingStats(true)
+    setStatsError('')
+    try {
+      const result = await apiRequest(`/stats/${encodeURIComponent(currentUser.id)}`, { cache: 'no-store' })
+      if (requestId !== requestIdRef.current) return
+      setStats(result)
+      setRefreshedAt(new Date().toISOString())
+    } catch (error) {
+      if (requestId === requestIdRef.current) {
+        setStatsError(error.message || 'No se pudieron actualizar las estadísticas.')
+      }
+    } finally {
+      if (requestId === requestIdRef.current) setIsLoadingStats(false)
+    }
+  }, [currentUser?.id])
+
+  useEffect(() => {
+    refreshStats()
+    return () => {
+      requestIdRef.current += 1
+    }
+  }, [refreshStats])
 
   if (!currentUser) return null
 
-  const userFiles = files.filter(f => f.userId === currentUser.id && !f.isDeleted)
-  const userFolders = folders.filter(f => f.userId === currentUser.id && !f.isDeleted)
-  const userLinks = downloadLinks.filter(l => l.userId === currentUser.id)
+  const currentStats = stats?.userId === currentUser.id ? stats : null
+  const planName = STORAGE_PLANS.find(plan => plan.id === currentStats?.plan)?.name || currentStats?.plan
+  const usedBytes = currentStats?.usedBytes || 0
+  const maxBytes = currentStats?.storageLimit || 0
+  const percentUsed = maxBytes > 0 ? Math.round((usedBytes / maxBytes) * 100) : 0
+  const chartPercent = Math.min(100, percentUsed)
+  const typeBreakdown = currentStats?.typeBreakdown || []
 
-  const usedBytes = getUserStorageUsed(currentUser.id)
-  const maxBytes = currentUser.storageLimit
-  const percentUsed = Math.min(100, Math.round((usedBytes / maxBytes) * 100))
-
-  const totalDownloads = userLinks.reduce((sum, l) => sum + (l.downloadsCount || 0), 0) +
-    userFiles.reduce((sum, f) => sum + (f.downloadsCount || 0), 0)
-
-  const typeBreakdown = {
-    images: userFiles.filter(f => f.type === 'image'),
-    videos: userFiles.filter(f => f.type === 'video'),
-    audios: userFiles.filter(f => f.type === 'audio'),
-    documents: userFiles.filter(f => f.type === 'pdf' || f.type === 'document-text' || f.type === 'code' || f.type === 'document-office'),
-    others: userFiles.filter(f => !['image', 'video', 'audio', 'pdf', 'document-text', 'code', 'document-office'].includes(f.type))
-  }
-
-  const calculateSize = (list) => list.reduce((sum, item) => sum + item.size, 0)
+  const categoryStats = (types) => typeBreakdown
+    .filter(item => types.includes(item.type))
+    .reduce((total, item) => ({
+      count: total.count + item.count,
+      size: total.size + item.size
+    }), { count: 0, size: 0 })
 
   const categories = [
     {
@@ -51,145 +92,271 @@ export const StatsDashboard = ({ onOpenUpgrade }) => {
       icon: <FileImage className="w-5 h-5 text-rose-500" />,
       color: 'bg-rose-500',
       bgColor: 'bg-rose-50',
-      count: typeBreakdown.images.length,
-      size: calculateSize(typeBreakdown.images)
+      ...categoryStats(['image'])
     },
     {
       label: 'Videos',
       icon: <FileVideo className="w-5 h-5 text-indigo-500" />,
       color: 'bg-indigo-600',
       bgColor: 'bg-indigo-50',
-      count: typeBreakdown.videos.length,
-      size: calculateSize(typeBreakdown.videos)
+      ...categoryStats(['video'])
     },
     {
       label: 'Audios',
       icon: <FileAudio className="w-5 h-5 text-purple-500" />,
       color: 'bg-purple-600',
       bgColor: 'bg-purple-50',
-      count: typeBreakdown.audios.length,
-      size: calculateSize(typeBreakdown.audios)
+      ...categoryStats(['audio'])
     },
     {
       label: 'Documentos & PDF',
       icon: <FileText className="w-5 h-5 text-blue-500" />,
       color: 'bg-blue-600',
       bgColor: 'bg-blue-50',
-      count: typeBreakdown.documents.length,
-      size: calculateSize(typeBreakdown.documents)
+      ...categoryStats(['pdf', 'document-text', 'code', 'document-office'])
     },
     {
       label: 'Otros Archivos',
       icon: <Layers className="w-5 h-5 text-slate-500" />,
       color: 'bg-slate-500',
       bgColor: 'bg-slate-50',
-      count: typeBreakdown.others.length,
-      size: calculateSize(typeBreakdown.others)
+      ...categoryStats(['archive', 'other'])
     }
   ]
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
+  const exportStats = (format) => {
+    if (!currentStats) return
+    const exportData = {
+      generatedAt: new Date().toISOString(),
+      user: { id: currentUser.id, name: currentUser.name },
+      plan: { id: currentStats.plan, name: planName },
+      summary: {
+        fileCount: currentStats.fileCount,
+        folderCount: currentStats.folderCount,
+        activeLinks: currentStats.activeLinks,
+        totalDownloads: currentStats.totalDownloads,
+        usedBytes,
+        storageLimitBytes: maxBytes,
+        percentUsed
+      },
+      typeBreakdown,
+      topDownloadedFiles: currentStats.topDownloadedFiles,
+      topFolder: currentStats.topFolder
+    }
+    const date = new Date().toISOString().slice(0, 10)
+    const baseName = `cloudbox-estadisticas-${date}`
+
+    if (format === 'json') {
+      saveExport(`${baseName}.json`, JSON.stringify(exportData, null, 2), 'application/json;charset=utf-8')
+      return
+    }
+
+    if (format === 'txt') {
+      const text = [
+        'Estadísticas personales de CloudBox',
+        `Generado: ${exportData.generatedAt}`,
+        `Usuario: ${currentUser.name}`,
+        `Plan: ${planName}`,
+        `Archivos activos: ${currentStats.fileCount}`,
+        `Carpetas activas: ${currentStats.folderCount}`,
+        `Enlaces compartidos: ${currentStats.activeLinks}`,
+        `Descargas de enlaces: ${currentStats.totalDownloads}`,
+        `Almacenamiento usado: ${formatBytes(usedBytes)} (${usedBytes} bytes)`,
+        `Límite del plan: ${formatBytes(maxBytes)} (${maxBytes} bytes)`,
+        `Porcentaje utilizado: ${percentUsed}%`,
+        '',
+        'Archivos más descargados:',
+        ...(currentStats.topDownloadedFiles.length
+          ? currentStats.topDownloadedFiles.map(file => `- ${file.name}: ${file.downloads} descargas, ${formatBytes(file.size)}`)
+          : ['- Aún no hay descargas registradas.']),
+        '',
+        `Carpeta con más archivos: ${currentStats.topFolder
+          ? `${currentStats.topFolder.name} (${currentStats.topFolder.fileCount} archivos)`
+          : 'No hay carpetas activas.'}`
+      ].join('\n')
+      saveExport(`${baseName}.txt`, text, 'text/plain;charset=utf-8')
+      return
+    }
+
+    const rows = [
+      ['seccion', 'nombre', 'valor', 'unidad', 'conteo_adicional'],
+      ['cuenta', 'usuario', currentUser.name, '', ''],
+      ['plan', planName, currentStats.plan, '', ''],
+      ['resumen', 'archivos activos', currentStats.fileCount, 'archivos', ''],
+      ['resumen', 'carpetas activas', currentStats.folderCount, 'carpetas', ''],
+      ['resumen', 'enlaces compartidos', currentStats.activeLinks, 'enlaces', ''],
+      ['resumen', 'descargas de enlaces', currentStats.totalDownloads, 'descargas', ''],
+      ['almacenamiento', 'usado', usedBytes, 'bytes', ''],
+      ['almacenamiento', 'límite', maxBytes, 'bytes', ''],
+      ['almacenamiento', 'utilizado', percentUsed, 'porcentaje', ''],
+      ...typeBreakdown.map(item => ['tipo de archivo', item.type, item.size, 'bytes', item.count]),
+      ...currentStats.topDownloadedFiles.map(file => ['archivo más descargado', file.name, file.size, 'bytes', file.downloads]),
+      ...(currentStats.topFolder
+        ? [['carpeta con más archivos', currentStats.topFolder.name, currentStats.topFolder.fileCount, 'archivos', '']]
+        : [])
+    ]
+    const csv = `\uFEFF${rows.map(row => row.map(csvCell).join(',')).join('\r\n')}`
+    saveExport(`${baseName}.csv`, csv, 'text/csv;charset=utf-8')
+  }
+
+  const header = (
+    <div className="flex flex-col gap-4 border-b border-slate-200 pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center">
             <BarChart3 className="w-6 h-6" />
           </div>
           <div>
             <h1 className="text-xl font-bold text-slate-800">Panel de Estadísticas y Uso</h1>
-            <p className="text-xs text-slate-500">Métricas en tiempo real de tu cuenta y archivos</p>
+            <p className="text-xs text-slate-500">Métricas personales actualizadas desde el servidor</p>
           </div>
         </div>
 
-        <button
-          onClick={onOpenUpgrade}
-          className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-md shadow-indigo-200 flex items-center gap-2 self-start sm:self-auto transition-transform hover:scale-105"
-        >
-          <span>Ampliar Plan de Almacenamiento</span>
-          <ArrowUpRight className="w-4 h-4" />
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={refreshStats}
+            disabled={isLoadingStats}
+            className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60"
+          >
+            <RefreshCw className={`h-4 w-4 ${isLoadingStats ? 'animate-spin' : ''}`} />
+            {isLoadingStats ? 'Actualizando...' : 'Actualizar'}
+          </button>
+          {['csv', 'txt', 'json'].map(format => (
+            <button
+              key={format}
+              type="button"
+              onClick={() => exportStats(format)}
+              disabled={!currentStats}
+              className="rounded-xl bg-slate-100 px-3 py-2 text-xs font-bold uppercase text-slate-700 hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {format}
+            </button>
+          ))}
+          <button
+            onClick={onOpenUpgrade}
+            className="flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-md shadow-indigo-200 transition-transform hover:scale-105"
+          >
+            <span>Ampliar Plan</span>
+            <ArrowUpRight className="w-4 h-4" />
+          </button>
+        </div>
       </div>
+      {refreshedAt && currentStats && (
+        <p className="text-right text-[11px] text-slate-400">
+          Última actualización: {new Intl.DateTimeFormat('es-HN', {
+            dateStyle: 'short',
+            timeStyle: 'short'
+          }).format(new Date(refreshedAt))}
+        </p>
+      )}
+    </div>
+  )
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-1">
+  if (!currentStats) {
+    return (
+      <div className="space-y-5">
+        {header}
+        {statsError ? (
+          <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">
+            No se pudieron cargar las métricas del servidor: {statsError}
+          </div>
+        ) : (
+          <div role="status" className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
+            <div className="h-5 w-5 animate-spin rounded-full border-2 border-indigo-200 border-t-indigo-600" />
+            Consultando las estadísticas de tu cuenta...
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-6">
+      {header}
+      {statsError && (
+        <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+          No se pudo actualizar la información. Se muestran las últimas métricas recibidas del servidor. {statsError}
+        </p>
+      )}
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="space-y-1 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between text-slate-400">
             <span className="text-xs font-semibold">Total de Archivos</span>
-            <FileText className="w-4 h-4 text-indigo-500" />
+            <FileText className="h-4 w-4 text-indigo-500" />
           </div>
-          <p className="text-2xl font-bold text-slate-800">{userFiles.length}</p>
+          <p className="text-2xl font-bold text-slate-800">{currentStats.fileCount}</p>
           <p className="text-[11px] text-slate-400">Activos en tu nube</p>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-1">
+        <div className="space-y-1 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between text-slate-400">
             <span className="text-xs font-semibold">Carpetas Creadas</span>
-            <Folder className="w-4 h-4 text-amber-500" />
+            <Folder className="h-4 w-4 text-amber-500" />
           </div>
-          <p className="text-2xl font-bold text-slate-800">{userFolders.length}</p>
+          <p className="text-2xl font-bold text-slate-800">{currentStats.folderCount}</p>
           <p className="text-[11px] text-slate-400">Estructura jerárquica</p>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-1">
+        <div className="space-y-1 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between text-slate-400">
-            <span className="text-xs font-semibold">Enlaces Activos</span>
-            <Share2 className="w-4 h-4 text-emerald-500" />
+            <span className="text-xs font-semibold">Enlaces Compartidos</span>
+            <Share2 className="h-4 w-4 text-emerald-500" />
           </div>
-          <p className="text-2xl font-bold text-slate-800">{userLinks.length}</p>
-          <p className="text-[11px] text-slate-400">Protegidos o públicos</p>
+          <p className="text-2xl font-bold text-slate-800">{currentStats.activeLinks}</p>
+          <p className="text-[11px] text-slate-400">Enlaces creados en tu cuenta</p>
         </div>
 
-        <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-1">
+        <div className="space-y-1 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between text-slate-400">
-            <span className="text-xs font-semibold">Descargas Totales</span>
-            <Download className="w-4 h-4 text-purple-500" />
+            <span className="text-xs font-semibold">Descargas Compartidas</span>
+            <Download className="h-4 w-4 text-purple-500" />
           </div>
-          <p className="text-2xl font-bold text-slate-800">{totalDownloads}</p>
-          <p className="text-[11px] text-slate-400">Generadas por terceros</p>
+          <p className="text-2xl font-bold text-slate-800">{currentStats.totalDownloads}</p>
+          <p className="text-[11px] text-slate-400">Procesadas por enlaces</p>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-white rounded-3xl p-6 border border-slate-200 shadow-sm space-y-5">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-2">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-              <HardDrive className="w-4 h-4 text-indigo-600" />
+            <h2 className="flex items-center gap-2 text-sm font-bold text-slate-800">
+              <HardDrive className="h-4 w-4 text-indigo-600" />
               <span>Desglose por Tipo de Archivo</span>
             </h2>
             <span className="text-xs text-slate-400">Capacidad: {formatBytes(maxBytes)}</span>
           </div>
 
-          <div className="w-full bg-slate-100 rounded-full h-3 overflow-hidden flex">
-            {categories.map((cat, idx) => {
-              const catPercent = usedBytes > 0 ? (cat.size / usedBytes) * 100 : 0
+          <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-100">
+            {categories.map(category => {
+              const categoryPercent = usedBytes > 0 ? (category.size / usedBytes) * 100 : 0
               return (
                 <div
-                  key={idx}
-                  className={`${cat.color} h-full transition-all`}
-                  style={{ width: `${catPercent}%` }}
-                  title={`${cat.label}: ${formatBytes(cat.size)}`}
+                  key={category.label}
+                  className={`${category.color} h-full transition-all`}
+                  style={{ width: `${categoryPercent}%` }}
+                  title={`${category.label}: ${formatBytes(category.size)}`}
                 />
               )
             })}
           </div>
 
           <div className="divide-y divide-slate-100 pt-2">
-            {categories.map((cat, idx) => {
-              const catPercent = usedBytes > 0 ? Math.round((cat.size / usedBytes) * 100) : 0
+            {categories.map(category => {
+              const categoryPercent = usedBytes > 0 ? Math.round((category.size / usedBytes) * 100) : 0
               return (
-                <div key={idx} className="py-3 flex items-center justify-between">
+                <div key={category.label} className="flex items-center justify-between py-3">
                   <div className="flex items-center gap-3">
-                    <div className={`p-2 rounded-xl ${cat.bgColor}`}>
-                      {cat.icon}
-                    </div>
+                    <div className={`rounded-xl p-2 ${category.bgColor}`}>{category.icon}</div>
                     <div>
-                      <p className="text-xs font-bold text-slate-800">{cat.label}</p>
-                      <p className="text-[11px] text-slate-400">{cat.count} archivo(s)</p>
+                      <p className="text-xs font-bold text-slate-800">{category.label}</p>
+                      <p className="text-[11px] text-slate-400">{category.count} archivo(s)</p>
                     </div>
                   </div>
-
                   <div className="text-right">
-                    <p className="text-xs font-bold text-slate-800">{formatBytes(cat.size)}</p>
-                    <p className="text-[11px] text-slate-400">{catPercent}% del espacio usado</p>
+                    <p className="text-xs font-bold text-slate-800">{formatBytes(category.size)}</p>
+                    <p className="text-[11px] text-slate-400">{categoryPercent}% del espacio usado</p>
                   </div>
                 </div>
               )
@@ -197,34 +364,27 @@ export const StatsDashboard = ({ onOpenUpgrade }) => {
           </div>
         </div>
 
-        <div className="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm space-y-5 flex flex-col justify-between">
+        <div className="flex flex-col justify-between space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
           <div>
-            <div className="flex items-center justify-between mb-4">
+            <div className="mb-4 flex items-center justify-between">
               <h2 className="text-sm font-bold text-slate-800">Estado de tu Plan</h2>
-              <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded bg-indigo-100 text-indigo-700">
-                Plan {currentUser.plan}
+              <span className="rounded bg-indigo-100 px-2 py-0.5 text-[10px] font-bold uppercase text-indigo-700">
+                Plan {planName}
               </span>
             </div>
 
-            <div className="text-center py-4">
+            <div className="py-4 text-center">
               <div className="relative inline-flex items-center justify-center">
-                <svg className="w-32 h-32 transform -rotate-90">
+                <svg className="h-32 w-32 -rotate-90">
+                  <circle cx="64" cy="64" r="52" stroke="#e2e8f0" strokeWidth="12" fill="transparent" />
                   <circle
                     cx="64"
                     cy="64"
                     r="52"
-                    stroke="#e2e8f0"
-                    strokeWidth="12"
-                    fill="transparent"
-                  />
-                  <circle
-                    cx="64"
-                    cy="64"
-                    r="52"
-                    stroke="#4f46e5"
+                    stroke={percentUsed > 100 ? '#e11d48' : '#4f46e5'}
                     strokeWidth="12"
                     strokeDasharray={326.7}
-                    strokeDashoffset={326.7 - (326.7 * percentUsed) / 100}
+                    strokeDashoffset={326.7 - (326.7 * chartPercent) / 100}
                     strokeLinecap="round"
                     fill="transparent"
                     className="transition-all duration-500"
@@ -232,35 +392,89 @@ export const StatsDashboard = ({ onOpenUpgrade }) => {
                 </svg>
                 <div className="absolute text-center">
                   <span className="text-2xl font-bold text-slate-800">{percentUsed}%</span>
-                  <span className="text-[10px] text-slate-400 block uppercase font-semibold">Usado</span>
+                  <span className="block text-[10px] font-semibold uppercase text-slate-400">Usado</span>
                 </div>
               </div>
 
-              <p className="text-xs font-semibold text-slate-700 mt-2">
+              <p className="mt-2 text-xs font-semibold text-slate-700">
                 {formatBytes(usedBytes)} de {formatBytes(maxBytes)}
               </p>
-              <p className="text-[11px] text-slate-400">
-                {formatBytes(Math.max(0, maxBytes - usedBytes))} disponibles
+              <p className={`text-[11px] ${percentUsed > 100 ? 'font-semibold text-rose-600' : 'text-slate-400'}`}>
+                {percentUsed > 100
+                  ? `Exceso: ${formatBytes(usedBytes - maxBytes)}`
+                  : `${formatBytes(Math.max(0, maxBytes - usedBytes))} disponibles`}
               </p>
             </div>
           </div>
 
-          <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 text-xs space-y-2">
-            <div className="flex items-center gap-2 text-indigo-700 font-bold">
-              <ShieldCheck className="w-4 h-4 text-indigo-600" />
+          <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs">
+            <div className="flex items-center gap-2 font-bold text-indigo-700">
+              <ShieldCheck className="h-4 w-4 text-indigo-600" />
               <span>Seguridad de Almacenamiento</span>
             </div>
-            <p className="text-slate-500 leading-relaxed text-[11px]">
+            <p className="text-[11px] leading-relaxed text-slate-500">
               Tus archivos están respaldados y encriptados en la nube con acceso exclusivo desde tu cuenta.
             </p>
             <button
               onClick={onOpenUpgrade}
-              className="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-center shadow-sm"
+              className="w-full rounded-xl bg-indigo-600 py-2 text-center font-bold text-white shadow-sm hover:bg-indigo-700"
             >
               Mejorar Plan
             </button>
           </div>
         </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm lg:col-span-2">
+          <h2 className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-800">
+            <TrendingUp className="h-4 w-4 text-indigo-600" />
+            Archivos más descargados
+          </h2>
+          {currentStats.topDownloadedFiles.length ? (
+            <ol className="divide-y divide-slate-100">
+              {currentStats.topDownloadedFiles.map((file, index) => (
+                <li key={file.id} className="flex items-center justify-between gap-4 py-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-xs font-bold text-indigo-700">
+                      {index + 1}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-slate-800">{file.name}</p>
+                      <p className="text-[11px] text-slate-400">{formatBytes(file.size)}</p>
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-purple-50 px-2.5 py-1 text-xs font-bold text-purple-700">
+                    {file.downloads} descargas
+                  </span>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="rounded-xl bg-slate-50 p-4 text-xs text-slate-500">
+              Aún no hay descargas registradas para tus archivos compartidos.
+            </p>
+          )}
+        </section>
+
+        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+          <h2 className="mb-4 flex items-center gap-2 text-sm font-bold text-slate-800">
+            <Folder className="h-4 w-4 text-amber-500" />
+            Carpeta con más archivos
+          </h2>
+          {currentStats.topFolder ? (
+            <div className="rounded-2xl bg-amber-50 p-4">
+              <p className="break-words text-base font-bold text-slate-800">{currentStats.topFolder.name}</p>
+              <p className="mt-2 text-xs text-slate-600">
+                {currentStats.topFolder.fileCount} archivo(s) directamente en esta carpeta
+              </p>
+            </div>
+          ) : (
+            <p className="rounded-xl bg-slate-50 p-4 text-xs text-slate-500">
+              Aún no tienes carpetas activas.
+            </p>
+          )}
+        </section>
       </div>
     </div>
   )
