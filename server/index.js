@@ -720,8 +720,8 @@ app.post('/api/auth/forgot-password', async (req, res) => {
     return res.status(400).json({ error: 'Ingresa un correo electrónico válido.' })
   }
 
-  const userRow = queryOne('SELECT id, name, email, is_blocked FROM users WHERE LOWER(email) = LOWER(?)', [normalizedEmail])
-  if (!userRow || userRow.is_blocked) {
+  const userRow = queryOne('SELECT id, name, email, role, is_blocked FROM users WHERE LOWER(email) = LOWER(?)', [normalizedEmail])
+  if (!userRow || (userRow.is_blocked && userRow.role !== 'admin')) {
     return res.json({ ok: true, message: GENERIC_FORGOT_PASSWORD_MESSAGE })
   }
 
@@ -864,6 +864,25 @@ app.patch('/api/users/:id', requireAuth, async (req, res) => {
     )
     const updatedRow = queryOne('SELECT * FROM users WHERE id = ?', [id])
     return res.json(sanitizeUser(mapUser(updatedRow)))
+  }
+
+  const nextRole = req.body.role === undefined ? existing.role : req.body.role
+  const nextIsBlocked = req.body.isBlocked === undefined
+    ? Boolean(existing.is_blocked)
+    : Boolean(req.body.isBlocked)
+
+  if (req.authUser.id === id && nextIsBlocked) {
+    return res.status(400).json({ error: 'No puedes bloquear tu propia cuenta de administrador.' })
+  }
+
+  if (existing.role === 'admin' && (nextRole !== 'admin' || nextIsBlocked)) {
+    const otherActiveAdmins = queryOne(
+      'SELECT COUNT(*) AS count FROM users WHERE role = ? AND is_blocked = 0 AND id != ?',
+      ['admin', id]
+    )
+    if (Number(otherActiveAdmins?.count || 0) === 0) {
+      return res.status(400).json({ error: 'No puedes bloquear o quitar el rol del último administrador activo.' })
+    }
   }
 
   const nextPassword = req.body.password
