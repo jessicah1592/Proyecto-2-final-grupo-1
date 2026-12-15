@@ -10,7 +10,7 @@ export const FolderCard = ({ folder, onOpen, onEdit, onShare }) => {
   const filesCount = files.filter(f => f.folderId === folder.id && !f.isDeleted).length
   const subfoldersCount = folders.filter(f => f.parentId === folder.id && !f.isDeleted).length
 
-  const activeLinksCount = downloadLinks.filter(l => l.targetType === 'folder' && l.targetId === folder.id).length
+  const activeLinksCount = downloadLinks.filter(l => l.targetType === 'folder' && l.targetId === folder.id && !l.isRevoked).length
 
   const handleDelete = (e) => {
     e.stopPropagation()

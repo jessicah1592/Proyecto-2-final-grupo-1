@@ -3,7 +3,7 @@ import { X, Mail, CheckCircle2, AlertCircle, RefreshCw, Inbox } from 'lucide-rea
 import { useAuth } from '../../context/AuthContext'
 import { useEmail } from '../../context/EmailContext'
 
-export const VerifyModal = ({ isOpen, onClose, targetEmail, defaultToken }) => {
+export const VerifyModal = ({ isOpen, onClose, targetEmail, defaultToken, onOpenLogin }) => {
   const { verifyAccount, resendVerificationEmail } = useAuth()
   const { emails, openEmailInInbox, setIsInboxOpen } = useEmail()
 
@@ -32,13 +32,14 @@ export const VerifyModal = ({ isOpen, onClose, targetEmail, defaultToken }) => {
     e.preventDefault()
     setError('')
     try {
-      await verifyAccount(email, code)
-      setSuccess('¡Cuenta confirmada exitosamente! Bienvenido a CloudBox.')
+      const result = await verifyAccount(email, code)
+      setSuccess(result?.message || '¡Cuenta confirmada exitosamente! Ya puedes iniciar sesión.')
       if (window.location.search.includes('verify=')) {
         window.history.replaceState({}, '', window.location.pathname)
       }
       setTimeout(() => {
         onClose()
+        if (onOpenLogin) onOpenLogin()
       }, 1500)
     } catch (err) {
       setError(err.message)
@@ -94,11 +95,10 @@ export const VerifyModal = ({ isOpen, onClose, targetEmail, defaultToken }) => {
           </p>
 
           {latestVerificationEmail?.deliveryNote && (
-            <div className={`p-2.5 rounded-xl text-[11px] border ${
-              latestVerificationEmail.deliveryStatus === 'sent'
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                : 'bg-amber-50 border-amber-200 text-amber-800'
-            }`}>
+            <div className={`p-2.5 rounded-xl text-[11px] border ${latestVerificationEmail.deliveryStatus === 'sent'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+              : 'bg-amber-50 border-amber-200 text-amber-800'
+              }`}>
               {latestVerificationEmail.deliveryNote}
             </div>
           )}

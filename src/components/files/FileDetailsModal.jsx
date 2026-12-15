@@ -12,7 +12,7 @@ export const FileDetailsModal = ({ file, isOpen, onClose }) => {
 
   const parentFolder = folders.find(f => f.id === file.folderId)
   const owner = users.find(u => u.id === file.userId)
-  const activeLinks = downloadLinks.filter(l => l.targetType === 'file' && l.targetId === file.id)
+  const activeLinks = downloadLinks.filter(l => l.targetType === 'file' && l.targetId === file.id && !l.isRevoked)
 
   const restrictedMessage = `Descarga bloqueada: archivo restringido por moderación. Motivo: ${file.restrictionReason || 'Contenido sujeto a moderación.'}`
 

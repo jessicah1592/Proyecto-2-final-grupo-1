@@ -1,5 +1,6 @@
 export const apiRequest = async (path, options = {}) => {
   const response = await fetch(`/api${path}`, {
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
       ...(options.headers || {})

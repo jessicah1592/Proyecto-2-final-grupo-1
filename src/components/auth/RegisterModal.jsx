@@ -2,7 +2,13 @@ import React, { useState } from 'react'
 import { X, User, Mail, Lock, FileText, Image as ImageIcon, Upload, AlertCircle, ArrowRight } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { AVATAR_PRESETS } from '../../utils/helpers'
-import { hasAllowedFullNameCharacters, isValidFullName } from '../../utils/validation'
+import {
+  hasAllowedFullNameCharacters,
+  isValidFullName,
+  isStrongPassword,
+  isAllowedAvatarFile,
+  PASSWORD_REQUIREMENT_TEXT
+} from '../../utils/validation'
 
 export const RegisterModal = ({ isOpen, onClose, onOpenLogin, onOpenVerify }) => {
   const { register } = useAuth()
@@ -21,10 +27,15 @@ export const RegisterModal = ({ isOpen, onClose, onOpenLogin, onOpenVerify }) =>
   const handleFileUpload = (e) => {
     const file = e.target.files[0]
     if (file) {
+      if (!isAllowedAvatarFile(file)) {
+        setError('La foto de perfil debe estar en formato .jpg o .png.')
+        return
+      }
       if (file.size > 2 * 1024 * 1024) {
         setError('La imagen de perfil no debe superar 2 MB')
         return
       }
+      setError('')
       const reader = new FileReader()
       reader.onload = (event) => {
         setAvatar(event.target.result)
@@ -47,8 +58,8 @@ export const RegisterModal = ({ isOpen, onClose, onOpenLogin, onOpenVerify }) =>
       return
     }
 
-    if (password.length < 6) {
-      setError('La contraseña debe tener al menos 6 caracteres.')
+    if (!isStrongPassword(password)) {
+      setError(PASSWORD_REQUIREMENT_TEXT)
       return
     }
 
@@ -121,7 +132,7 @@ export const RegisterModal = ({ isOpen, onClose, onOpenLogin, onOpenVerify }) =>
                     <span>Subir</span>
                     <input
                       type="file"
-                      accept="image/*"
+                      accept=".jpg,.jpeg,.png,image/jpeg,image/png"
                       onChange={handleFileUpload}
                       className="hidden"
                     />
@@ -187,36 +198,39 @@ export const RegisterModal = ({ isOpen, onClose, onOpenLogin, onOpenVerify }) =>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700">Contraseña</label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="password"
-                  required
-                  value={password}
-                  onChange={e => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-indigo-500 focus:bg-white"
-                />
+          <div className="space-y-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">Contraseña</label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    required
+                    value={password}
+                    onChange={e => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-indigo-500 focus:bg-white"
+                  />
+                </div>
               </div>
-            </div>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700">Confirmar Contraseña</label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="password"
-                  required
-                  value={confirmPassword}
-                  onChange={e => setConfirmPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-indigo-500 focus:bg-white"
-                />
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">Confirmar Contraseña</label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    required
+                    value={confirmPassword}
+                    onChange={e => setConfirmPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-indigo-500 focus:bg-white"
+                  />
+                </div>
               </div>
             </div>
+            <p className="text-[11px] text-slate-400">{PASSWORD_REQUIREMENT_TEXT}</p>
           </div>
 
           <button

@@ -49,7 +49,7 @@ export const AuthProvider = ({ children }) => {
         ])
         if (isMounted) {
           setUsers(dbUsers)
-          if (session?.sessionClosedReason === 'account_blocked') {
+          if (session?.sessionClosedReason === 'account_blocked' || session?.sessionClosedReason === 'session_invalidated') {
             setCurrentUser(null)
             setSessionClosedNotice(session.message || SESSION_BLOCKED_NOTICE)
           } else if (session?.currentUserId) {
@@ -142,9 +142,8 @@ export const AuthProvider = ({ children }) => {
     })
 
     setUsers(prev => prev.map(u => u.id === data.user.id ? data.user : u))
-    setCurrentUser(data.user)
     setPendingVerification(null)
-    return data.user
+    return data
   }
 
   const resendVerificationEmail = async (email) => {
@@ -182,7 +181,7 @@ export const AuthProvider = ({ children }) => {
 
   const logout = () => {
     setCurrentUser(null)
-    persistSession(null)
+    apiRequest('/auth/logout', { method: 'POST' }).catch(() => {})
   }
 
   const requestPasswordReset = async (email) => {
@@ -274,16 +273,25 @@ export const AuthProvider = ({ children }) => {
     persistUserUpdate(userId, { plan: planId, storageLimit: newLimit })
   }
 
-  const switchAccountQuick = (userId) => {
+  const switchAccountQuick = async (userId) => {
     const target = users.find(u => u.id === userId)
     if (!target) return
     if (target.isBlocked) {
       setSessionClosedNotice('Esta cuenta está bloqueada. Contacta al soporte técnico para recibir ayuda.')
       return
     }
-    setCurrentUser(target)
-    setSessionClosedNotice(null)
-    persistSession(target.id)
+    try {
+      await apiRequest('/session', {
+        method: 'PUT',
+        body: JSON.stringify({ currentUserId: target.id })
+      })
+      setCurrentUser(target)
+      setSessionClosedNotice(null)
+    } catch (err) {
+      if (err.data?.isBlocked) {
+        setSessionClosedNotice(err.message)
+      }
+    }
   }
 
   return (

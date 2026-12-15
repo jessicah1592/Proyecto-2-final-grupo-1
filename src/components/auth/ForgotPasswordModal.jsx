@@ -45,7 +45,7 @@ export const ForgotPasswordModal = ({ isOpen, onClose, onOpenLogin }) => {
         <div className="p-6 border-b border-slate-100 flex items-center justify-between">
           <div>
             <h2 className="text-xl font-bold text-slate-800">Recuperar Contraseña</h2>
-            <p className="text-xs text-slate-500">Enviaremos un enlace seguro válido por 1 hora</p>
+            <p className="text-xs text-slate-500">Enviaremos un enlace seguro válido por 15 minutos</p>
           </div>
           <button
             onClick={onClose}
@@ -72,7 +72,7 @@ export const ForgotPasswordModal = ({ isOpen, onClose, onOpenLogin }) => {
                 </div>
                 <p className="leading-relaxed">{successMessage}</p>
                 <p className="text-[11px] text-emerald-700/90 pt-1 border-t border-emerald-200/70">
-                  Revisa tu bandeja de entrada y la carpeta de spam. El enlace expira en 1 hora y es de un solo uso.
+                  Revisa tu bandeja de entrada y la carpeta de spam. El enlace expira en 15 minutos y es de un solo uso.
                 </p>
               </div>
 

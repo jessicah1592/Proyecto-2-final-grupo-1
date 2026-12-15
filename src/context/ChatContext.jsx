@@ -268,7 +268,7 @@ export const ChatProvider = ({ children }) => {
   }
 
   const adminDeleteMessage = (messageId) => {
-    setMessages(prev => prev.filter(m => m.id !== messageId))
+    setMessages(prev => prev.map(m => (m.id === messageId ? { ...m, isModerated: true } : m)))
     apiRequest(`/chat-messages/${messageId}`, { method: 'DELETE' }).catch(() => {})
   }
 

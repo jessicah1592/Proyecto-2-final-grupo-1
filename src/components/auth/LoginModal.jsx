@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { X, Lock, Mail, AlertCircle, AlertTriangle, ArrowRight, ShieldCheck, UserCheck } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
+import logo from '../../logo.png'
 
 export const LoginModal = ({ isOpen, onClose, onOpenRegister, onOpenForgotPassword, onOpenVerify }) => {
   const { login, sessionClosedNotice, clearSessionClosedNotice } = useAuth()
@@ -79,9 +80,16 @@ export const LoginModal = ({ isOpen, onClose, onOpenRegister, onOpenForgotPasswo
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-100 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         <div className="p-6 border-b border-slate-100 flex items-center justify-between">
-          <div>
-            <h2 className="text-xl font-bold text-slate-800">Iniciar Sesión</h2>
-            <p className="text-xs text-slate-400">Ingresa a tu cuenta segura en CloudBox</p>
+          <div className="flex items-center gap-3">
+            <img
+              src={logo}
+              alt="Logo de CloudBox"
+              className="w-10 h-10 rounded-xl object-cover shadow-sm"
+            />
+            <div>
+              <h2 className="text-xl font-bold text-slate-800">Iniciar Sesión</h2>
+              <p className="text-xs text-slate-400">Ingresa a tu cuenta segura en CloudBox</p>
+            </div>
           </div>
           <button
             onClick={onClose}

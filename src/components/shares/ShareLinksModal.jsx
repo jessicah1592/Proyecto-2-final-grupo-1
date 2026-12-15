@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import {
   X,
   Share2,
@@ -31,11 +31,22 @@ export const ShareLinksModal = ({ target, isOpen, onClose }) => {
   const [expiresAt, setExpiresAt] = useState('')
   const [copiedLinkId, setCopiedLinkId] = useState(null)
   const [error, setError] = useState('')
+  const [activeTab, setActiveTab] = useState('manage')
+
+  useEffect(() => {
+    if (isOpen) {
+      setError('')
+      setActiveTab('manage')
+    }
+  }, [isOpen, target?.item?.id, target?.type])
 
   if (!isOpen || !target || !currentUser) return null
 
   const { type, item } = target
-  const activeLinks = downloadLinks.filter(l => l.targetType === type && l.targetId === item.id)
+  const allTargetLinks = downloadLinks.filter(l => l.targetType === type && l.targetId === item.id)
+  const activeLinks = allTargetLinks.filter(l => !l.isRevoked)
+  const revokedCount = allTargetLinks.filter(l => l.isRevoked).length
+  const totalDownloads = allTargetLinks.reduce((sum, l) => sum + (l.downloadsCount || 0), 0)
 
   const handleCreateLink = (e) => {
     e.preventDefault()
@@ -87,7 +98,7 @@ export const ShareLinksModal = ({ target, isOpen, onClose }) => {
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white rounded-3xl max-w-xl w-full shadow-2xl border border-slate-100 overflow-hidden animate-in fade-in zoom-in-95 my-6">
+      <div className="bg-white rounded-3xl max-w-3xl w-full shadow-2xl border border-slate-100 overflow-hidden animate-in fade-in zoom-in-95 my-6">
         <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
           <div className="flex items-center gap-2.5">
             <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center">
@@ -108,7 +119,125 @@ export const ShareLinksModal = ({ target, isOpen, onClose }) => {
           </button>
         </div>
 
-        <div className="p-6 space-y-6 max-h-[80vh] overflow-y-auto">
+        <div className="px-6 pt-3 border-b border-slate-100 bg-white flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('manage')}
+            className={`px-3.5 py-2 text-xs font-bold border-b-2 transition-colors ${
+              activeTab === 'manage'
+                ? 'border-indigo-600 text-indigo-700'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            Enlaces Activos ({activeLinks.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('traceability')}
+            className={`px-3.5 py-2 text-xs font-bold border-b-2 transition-colors flex items-center gap-1.5 ${
+              activeTab === 'traceability'
+                ? 'border-indigo-600 text-indigo-700'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5" />
+            <span>Trazabilidad de Enlaces ({allTargetLinks.length})</span>
+          </button>
+        </div>
+
+        <div className="p-6 space-y-6 max-h-[75vh] overflow-y-auto">
+          {activeTab === 'traceability' ? (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200/80">
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Total Enlaces</span>
+                  <span className="text-lg font-extrabold text-slate-800">{allTargetLinks.length}</span>
+                </div>
+                <div className="p-3 bg-emerald-50/70 rounded-2xl border border-emerald-200/80">
+                  <span className="text-[10px] font-bold uppercase text-emerald-600 block">Activos</span>
+                  <span className="text-lg font-extrabold text-emerald-700">
+                    {allTargetLinks.filter(l => !l.isRevoked && !(l.expiresAt && new Date(l.expiresAt) < new Date())).length}
+                  </span>
+                </div>
+                <div className="p-3 bg-rose-50/70 rounded-2xl border border-rose-200/80">
+                  <span className="text-[10px] font-bold uppercase text-rose-600 block">Revocados</span>
+                  <span className="text-lg font-extrabold text-rose-700">{revokedCount}</span>
+                </div>
+                <div className="p-3 bg-indigo-50/70 rounded-2xl border border-indigo-200/80">
+                  <span className="text-[10px] font-bold uppercase text-indigo-600 block">Total Descargas</span>
+                  <span className="text-lg font-extrabold text-indigo-700">{totalDownloads}</span>
+                </div>
+              </div>
+
+              {allTargetLinks.length === 0 ? (
+                <p className="p-8 text-center text-xs text-slate-400 italic bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                  No existen registros de trazabilidad de enlaces para este recurso aún.
+                </p>
+              ) : (
+                <div className="overflow-x-auto border border-slate-200 rounded-2xl">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-bold text-[10px]">
+                      <tr>
+                        <th className="p-3">Enlace</th>
+                        <th className="p-3">Fecha de Creación</th>
+                        <th className="p-3">Requiere Contraseña</th>
+                        <th className="p-3">Fecha de Expiración</th>
+                        <th className="p-3">Estado</th>
+                        <th className="p-3 text-right">Total Descargas</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {allTargetLinks.map(link => {
+                        const isExpired = Boolean(link.expiresAt && new Date(link.expiresAt) < new Date())
+                        const statusLabel = link.isRevoked ? 'Revocado' : isExpired ? 'Expirado' : 'Activo'
+                        return (
+                          <tr key={link.id} className="hover:bg-slate-50/60">
+                            <td className="p-3 font-semibold text-slate-800 max-w-[160px] truncate" title={link.title}>
+                              {link.title}
+                            </td>
+                            <td className="p-3 text-slate-600 whitespace-nowrap">
+                              {formatDate(link.createdAt)}
+                            </td>
+                            <td className="p-3">
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold ${
+                                  link.password
+                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                    : 'bg-slate-100 text-slate-600'
+                                }`}
+                              >
+                                {link.password ? 'Sí' : 'No'}
+                              </span>
+                            </td>
+                            <td className="p-3 text-slate-600 whitespace-nowrap">
+                              {link.expiresAt ? formatDate(link.expiresAt) : 'Sin expiración'}
+                            </td>
+                            <td className="p-3">
+                              <span
+                                className={`inline-flex px-2 py-0.5 rounded text-[10px] font-bold ${
+                                  statusLabel === 'Activo'
+                                    ? 'bg-emerald-100 text-emerald-700'
+                                    : statusLabel === 'Revocado'
+                                    ? 'bg-rose-100 text-rose-700'
+                                    : 'bg-amber-100 text-amber-700'
+                                }`}
+                              >
+                                {statusLabel}
+                              </span>
+                            </td>
+                            <td className="p-3 text-right font-bold text-indigo-700">
+                              {link.downloadsCount || 0}
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
           <form onSubmit={handleCreateLink} className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/80 space-y-3.5">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
               <Plus className="w-4 h-4 text-indigo-600" />
@@ -312,6 +441,8 @@ export const ShareLinksModal = ({ target, isOpen, onClose }) => {
               </div>
             )}
           </div>
+            </>
+          )}
         </div>
       </div>
     </div>

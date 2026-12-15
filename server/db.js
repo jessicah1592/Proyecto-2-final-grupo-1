@@ -212,10 +212,12 @@ export const initDatabase = async () => {
       storage_limit INTEGER NOT NULL DEFAULT 5368709120,
       is_verified INTEGER NOT NULL DEFAULT 0,
       verification_token TEXT,
+      verification_token_expires_at TEXT,
       reset_token TEXT,
       reset_token_expires_at TEXT,
       is_blocked INTEGER NOT NULL DEFAULT 0,
       failed_login_attempts INTEGER NOT NULL DEFAULT 0,
+      session_version INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL
     );
 
@@ -259,6 +261,8 @@ export const initDatabase = async () => {
       include_password_in_url INTEGER NOT NULL DEFAULT 0,
       expires_at TEXT,
       downloads_count INTEGER NOT NULL DEFAULT 0,
+      is_revoked INTEGER NOT NULL DEFAULT 0,
+      revoked_at TEXT,
       created_at TEXT NOT NULL
     );
 
@@ -297,6 +301,10 @@ export const initDatabase = async () => {
 
   const userCols = queryAll('PRAGMA table_info(users)').map(c => c.name)
   let migratedUsersSchema = false
+  if (!userCols.includes('verification_token_expires_at')) {
+    db.run(`ALTER TABLE users ADD COLUMN verification_token_expires_at TEXT`)
+    migratedUsersSchema = true
+  }
   if (!userCols.includes('reset_token_expires_at')) {
     db.run(`ALTER TABLE users ADD COLUMN reset_token_expires_at TEXT`)
     migratedUsersSchema = true
@@ -305,7 +313,25 @@ export const initDatabase = async () => {
     db.run(`ALTER TABLE users ADD COLUMN failed_login_attempts INTEGER NOT NULL DEFAULT 0`)
     migratedUsersSchema = true
   }
+  if (!userCols.includes('session_version')) {
+    db.run(`ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1`)
+    migratedUsersSchema = true
+  }
   if (migratedUsersSchema) {
+    saveDatabase()
+  }
+
+  const linkCols = queryAll('PRAGMA table_info(download_links)').map(c => c.name)
+  let migratedLinksSchema = false
+  if (!linkCols.includes('is_revoked')) {
+    db.run(`ALTER TABLE download_links ADD COLUMN is_revoked INTEGER NOT NULL DEFAULT 0`)
+    migratedLinksSchema = true
+  }
+  if (!linkCols.includes('revoked_at')) {
+    db.run(`ALTER TABLE download_links ADD COLUMN revoked_at TEXT`)
+    migratedLinksSchema = true
+  }
+  if (migratedLinksSchema) {
     saveDatabase()
   }
 

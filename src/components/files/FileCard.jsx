@@ -27,7 +27,7 @@ export const FileCard = ({ file, isListView, onPreview, onDetails, onShare, onMo
   const { deleteFile, downloadLinks, getUserStorageUsed } = useFiles()
   const [isMenuOpen, setIsMenuOpen] = useState(false)
 
-  const activeLinks = downloadLinks.filter(l => l.targetType === 'file' && l.targetId === file.id)
+  const activeLinks = downloadLinks.filter(l => l.targetType === 'file' && l.targetId === file.id && !l.isRevoked)
   const copyBlocked = currentUser &&
     getUserStorageUsed(currentUser.id) + file.size > currentUser.storageLimit
 

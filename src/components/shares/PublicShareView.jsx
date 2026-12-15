@@ -58,12 +58,14 @@ export const PublicShareView = ({
     }
   }, [isUnlocked, file?.id])
 
-  if (!link) {
+  if (!link || link.isRevoked) {
     return (
       <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
         <div className="bg-white rounded-3xl p-8 max-w-md w-full text-center shadow-xl border border-slate-200">
           <AlertCircle className="w-16 h-16 text-rose-500 mx-auto mb-3" />
-          <h2 className="text-xl font-bold text-slate-800">Enlace no encontrado</h2>
+          <h2 className="text-xl font-bold text-slate-800">
+            {link?.isRevoked ? 'Enlace Revocado' : 'Enlace no encontrado'}
+          </h2>
           <p className="text-xs text-slate-500 mt-2">
             El enlace de descarga que intentas abrir ha sido revocado o ya no existe.
           </p>

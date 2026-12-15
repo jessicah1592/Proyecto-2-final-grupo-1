@@ -7,7 +7,11 @@ import cors from 'cors'
 import nodemailer from 'nodemailer'
 import bcrypt from 'bcryptjs'
 import { initDatabase, queryAll, queryOne, runStatement, saveDatabase } from './db.js'
-import { isValidFullName } from '../src/utils/validation.js'
+import {
+  isValidFullName,
+  isStrongPassword,
+  PASSWORD_REQUIREMENT_TEXT
+} from '../src/utils/validation.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -144,6 +148,131 @@ const resolveFrontendBaseUrl = (origin) => {
   return (configured || fallback).replace(/\/+$/, '')
 }
 
+const SESSION_COOKIE_NAME = 'cloudbox_session'
+const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60
+
+const resolveJwtSecret = () => {
+  const configured = (process.env.JWT_SECRET || '').trim()
+  if (configured) return configured
+  const existing = queryOne('SELECT value FROM settings WHERE key = ?', ['jwt_secret'])
+  if (existing?.value) {
+    try {
+      const parsed = JSON.parse(existing.value)
+      if (parsed) return parsed
+    } catch (e) {
+    }
+  }
+  const generated = crypto.randomBytes(32).toString('hex')
+  runStatement(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+    ['jwt_secret', JSON.stringify(generated)]
+  )
+  return generated
+}
+
+const base64UrlEncode = (value) =>
+  Buffer.from(value).toString('base64url')
+
+const base64UrlDecode = (value) =>
+  Buffer.from(String(value || ''), 'base64url').toString('utf8')
+
+const signJwt = (payload, expiresInSeconds = SESSION_TTL_SECONDS) => {
+  const secret = resolveJwtSecret()
+  const nowSec = Math.floor(Date.now() / 1000)
+  const header = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))
+  const body = base64UrlEncode(
+    JSON.stringify({ ...payload, iat: nowSec, exp: nowSec + expiresInSeconds })
+  )
+  const signature = crypto
+    .createHmac('sha256', secret)
+    .update(`${header}.${body}`)
+    .digest('base64url')
+  return `${header}.${body}.${signature}`
+}
+
+const verifyJwt = (token) => {
+  if (!token || typeof token !== 'string') return null
+  const parts = token.split('.')
+  if (parts.length !== 3) return null
+  const [header, body, sig] = parts
+  const expected = crypto
+    .createHmac('sha256', resolveJwtSecret())
+    .update(`${header}.${body}`)
+    .digest('base64url')
+  const sigBuf = Buffer.from(sig)
+  const expectedBuf = Buffer.from(expected)
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null
+  }
+  try {
+    const parsed = JSON.parse(base64UrlDecode(body))
+    if (!parsed?.exp || parsed.exp < Math.floor(Date.now() / 1000)) return null
+    return parsed
+  } catch (e) {
+    return null
+  }
+}
+
+const parseCookies = (req) => {
+  const header = req.headers?.cookie
+  if (!header) return {}
+  return header.split(';').reduce((acc, pair) => {
+    const idx = pair.indexOf('=')
+    if (idx === -1) return acc
+    const key = pair.slice(0, idx).trim()
+    const val = pair.slice(idx + 1).trim()
+    try {
+      acc[key] = decodeURIComponent(val)
+    } catch (e) {
+      acc[key] = val
+    }
+    return acc
+  }, {})
+}
+
+const setSessionCookie = (res, userRow) => {
+  const token = signJwt({
+    sub: userRow.id,
+    role: userRow.role,
+    sessionVersion: Number(userRow.session_version || 1)
+  })
+  res.cookie(SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: SESSION_TTL_SECONDS * 1000
+  })
+  runStatement(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+    ['current_user_id', JSON.stringify(userRow.id)]
+  )
+}
+
+const clearSessionCookie = (res) => {
+  res.clearCookie(SESSION_COOKIE_NAME, {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/'
+  })
+}
+
+const resolveSessionFromRequest = (req) => {
+  const cookies = parseCookies(req)
+  const rawToken = cookies[SESSION_COOKIE_NAME]
+  if (!rawToken) return { user: null, reason: null }
+
+  const decoded = verifyJwt(rawToken)
+  if (!decoded?.sub) return { user: null, reason: 'invalid_token' }
+
+  const userRow = queryOne('SELECT * FROM users WHERE id = ?', [decoded.sub])
+  if (!userRow) return { user: null, reason: 'not_found' }
+  if (userRow.is_blocked) return { user: null, reason: 'account_blocked' }
+  if (Number(userRow.session_version || 1) !== Number(decoded.sessionVersion || 1)) {
+    return { user: null, reason: 'session_invalidated' }
+  }
+  return { user: userRow, reason: null }
+}
+
 const dispatchAndStoreEmail = async ({
   id,
   to,
@@ -155,7 +284,7 @@ const dispatchAndStoreEmail = async ({
   sentAt,
   redactStoredSecrets = false
 }) => {
-  const includeLogo = type === 'VERIFICATION'
+  const includeLogo = ['VERIFICATION', 'PASSWORD_RESET', 'MODERATION'].includes(type)
   const html = buildEmailHtml({ subject, body, token, actionUrl, type, includeLogo })
   const gmailResult = await sendViaGmail({ to, subject, html, includeLogo })
 
@@ -267,6 +396,8 @@ const mapLink = (l) => ({
   includePasswordInUrl: Boolean(l.include_password_in_url),
   expiresAt: l.expires_at,
   downloadsCount: Number(l.downloads_count),
+  isRevoked: Boolean(l.is_revoked),
+  revokedAt: l.revoked_at || null,
   createdAt: l.created_at
 })
 
@@ -331,8 +462,8 @@ app.post('/api/auth/register', async (req, res) => {
   if (!isValidFullName(String(name || '').trim())) {
     return res.status(400).json({ error: 'El nombre solo puede contener letras, guiones (-), guiones bajos (_), puntos (.) y espacios.' })
   }
-  if (!password || String(password).length < 6) {
-    return res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres.' })
+  if (!isStrongPassword(password)) {
+    return res.status(400).json({ error: PASSWORD_REQUIREMENT_TEXT })
   }
 
   const hashedPassword = await bcrypt.hash(String(password), 10)
@@ -344,8 +475,8 @@ app.post('/api/auth/register', async (req, res) => {
   const cleanAvatar = avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=256&q=80'
 
   runStatement(
-    `INSERT INTO users (id, name, email, password, role, bio, avatar, plan, storage_limit, is_verified, verification_token, reset_token, is_blocked, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO users (id, name, email, password, role, bio, avatar, plan, storage_limit, is_verified, verification_token, verification_token_expires_at, reset_token, is_blocked, session_version, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', '+24 hours'), ?, ?, ?, ?)`,
     [
       userId,
       cleanName,
@@ -360,16 +491,17 @@ app.post('/api/auth/register', async (req, res) => {
       verificationToken,
       null,
       0,
+      1,
       createdAt
     ]
   )
 
-  const baseUrl = origin || 'http://localhost:3000'
+  const baseUrl = resolveFrontendBaseUrl(origin)
   const emailRecord = await dispatchAndStoreEmail({
     to: normalizedEmail,
     subject: 'Confirma tu cuenta de CloudBox',
     type: 'VERIFICATION',
-    body: `Hola ${cleanName}, gracias por registrarte en CloudBox. Tu código de verificación es: ${verificationToken}. También puedes hacer clic en el enlace adjunto para activar tu cuenta y comenzar a subir archivos.`,
+    body: `Hola ${cleanName}, gracias por registrarte en CloudBox. Tu código de verificación es: ${verificationToken}. Este enlace y código son válidos por 24 horas. Haz clic en el botón adjunto para activar tu cuenta.`,
     token: verificationToken,
     actionUrl: `${baseUrl}?verify=${verificationToken}&email=${encodeURIComponent(normalizedEmail)}`
   })
@@ -381,25 +513,36 @@ app.post('/api/auth/register', async (req, res) => {
 app.post('/api/auth/verify', (req, res) => {
   const { email, token } = req.body
   const normalizedEmail = String(email || '').toLowerCase().trim()
-  const userRow = queryOne('SELECT * FROM users WHERE LOWER(email) = LOWER(?)', [normalizedEmail])
+  const userRow = queryOne(
+    `SELECT *,
+            CASE
+              WHEN verification_token_expires_at IS NULL OR verification_token_expires_at > datetime('now') THEN 1
+              ELSE 0
+            END AS is_verification_active
+     FROM users WHERE LOWER(email) = LOWER(?)`,
+    [normalizedEmail]
+  )
   if (!userRow) {
     return res.status(404).json({ error: 'Usuario no encontrado.' })
   }
   if (!userRow.verification_token || userRow.verification_token !== String(token || '').trim()) {
     return res.status(400).json({ error: 'Código de confirmación inválido o expirado.' })
   }
+  if (!userRow.is_verification_active) {
+    return res.status(400).json({ error: 'El enlace de confirmación ha expirado (validez de 24 horas). Solicita un nuevo correo de verificación.' })
+  }
 
   runStatement(
-    'UPDATE users SET is_verified = 1, verification_token = NULL WHERE id = ?',
+    'UPDATE users SET is_verified = 1, verification_token = NULL, verification_token_expires_at = NULL WHERE id = ?',
     [userRow.id]
-  )
-  runStatement(
-    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-    ['current_user_id', JSON.stringify(userRow.id)]
   )
 
   const updatedRow = queryOne('SELECT * FROM users WHERE id = ?', [userRow.id])
-  res.json({ user: sanitizeUser(mapUser(updatedRow)) })
+  res.json({
+    ok: true,
+    message: '¡Cuenta activada exitosamente! Ya puedes iniciar sesión.',
+    user: sanitizeUser(mapUser(updatedRow))
+  })
 })
 
 app.post('/api/auth/resend-verification', async (req, res) => {
@@ -411,14 +554,17 @@ app.post('/api/auth/resend-verification', async (req, res) => {
   }
 
   const newToken = Math.floor(100000 + Math.random() * 900000).toString()
-  runStatement('UPDATE users SET verification_token = ? WHERE id = ?', [newToken, userRow.id])
+  runStatement(
+    `UPDATE users SET verification_token = ?, verification_token_expires_at = datetime('now', '+24 hours') WHERE id = ?`,
+    [newToken, userRow.id]
+  )
 
-  const baseUrl = origin || 'http://localhost:3000'
+  const baseUrl = resolveFrontendBaseUrl(origin)
   const emailRecord = await dispatchAndStoreEmail({
     to: userRow.email,
     subject: 'Nuevo código de confirmación CloudBox',
     type: 'VERIFICATION',
-    body: `Hola ${userRow.name}, solicitaste reenviar tu confirmación de cuenta. Tu código es: ${newToken}.`,
+    body: `Hola ${userRow.name}, solicitaste reenviar tu confirmación de cuenta. Tu código es: ${newToken} (válido por 24 horas).`,
     token: newToken,
     actionUrl: `${baseUrl}?verify=${newToken}&email=${encodeURIComponent(userRow.email)}`
   })
@@ -509,12 +655,18 @@ app.post('/api/auth/login', async (req, res) => {
     runStatement('UPDATE users SET failed_login_attempts = 0 WHERE id = ?', [userRow.id])
   }
 
-  runStatement(
-    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-    ['current_user_id', JSON.stringify(userRow.id)]
-  )
+  setSessionCookie(res, userRow)
 
   res.json({ user: sanitizeUser(mapUser({ ...userRow, failed_login_attempts: 0 })) })
+})
+
+app.post('/api/auth/logout', (req, res) => {
+  clearSessionCookie(res)
+  runStatement(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+    ['current_user_id', JSON.stringify(null)]
+  )
+  res.json({ ok: true })
 })
 
 app.post('/api/auth/forgot-password', async (req, res) => {
@@ -535,7 +687,7 @@ app.post('/api/auth/forgot-password', async (req, res) => {
 
   runStatement(
     `UPDATE users
-     SET reset_token = ?, reset_token_expires_at = datetime('now', '+1 hour')
+     SET reset_token = ?, reset_token_expires_at = datetime('now', '+15 minutes')
      WHERE id = ?`,
     [hashedResetToken, userRow.id]
   )
@@ -547,7 +699,7 @@ app.post('/api/auth/forgot-password', async (req, res) => {
     to: userRow.email,
     subject: 'Restablecimiento de contraseña CloudBox',
     type: 'PASSWORD_RESET',
-    body: `Hola ${userRow.name}, recibimos una solicitud para restablecer tu contraseña. Haz clic en el siguiente botón para crear una nueva contraseña. Este enlace es válido por 1 hora y solo puede usarse una vez. Si no realizaste esta solicitud, puedes ignorar este correo.`,
+    body: `Hola ${userRow.name}, recibimos una solicitud para restablecer tu contraseña. Haz clic en el siguiente botón para crear una nueva contraseña. Este enlace es válido por 15 minutos y solo puede usarse una vez. Si no realizaste esta solicitud, puedes ignorar este correo.`,
     token: null,
     actionUrl: resetUrl,
     redactStoredSecrets: true
@@ -589,8 +741,8 @@ app.post('/api/auth/reset-password', async (req, res) => {
     return res.status(400).json({ error: 'Token de restablecimiento requerido.' })
   }
 
-  if (!newPassword || String(newPassword).length < 6) {
-    return res.status(400).json({ error: 'La contraseña debe tener mínimo 6 caracteres.' })
+  if (!isStrongPassword(newPassword)) {
+    return res.status(400).json({ error: PASSWORD_REQUIREMENT_TEXT })
   }
 
   const hashedToken = hashResetToken(rawToken)
@@ -616,9 +768,21 @@ app.post('/api/auth/reset-password', async (req, res) => {
 
   const hashedPassword = await bcrypt.hash(String(newPassword), 10)
   runStatement(
-    'UPDATE users SET password = ?, reset_token = NULL, reset_token_expires_at = NULL, failed_login_attempts = 0, is_blocked = 0 WHERE id = ?',
+    `UPDATE users
+     SET password = ?,
+         reset_token = NULL,
+         reset_token_expires_at = NULL,
+         failed_login_attempts = 0,
+         is_blocked = 0,
+         session_version = COALESCE(session_version, 1) + 1
+     WHERE id = ?`,
     [hashedPassword, userRow.id]
   )
+  clearStoredSessionIfMatches(userRow.id)
+  const activeSession = resolveSessionFromRequest(req)
+  if (activeSession.user?.id === userRow.id) {
+    clearSessionCookie(res)
+  }
 
   res.json({ ok: true, message: 'Contraseña restablecida con éxito. Ya puedes iniciar sesión.' })
 })
@@ -645,8 +809,11 @@ app.patch('/api/users/:id', async (req, res) => {
     password: nextPassword,
     failedLoginAttempts: nextFailedAttempts
   }
+  const shouldBumpSession = mapped.isBlocked || Boolean(req.body.password)
+  const nextSessionVersion = Number(existing.session_version || 1) + (shouldBumpSession ? 1 : 0)
+
   runStatement(
-    `UPDATE users SET name = ?, email = ?, password = ?, role = ?, bio = ?, avatar = ?, plan = ?, storage_limit = ?, is_verified = ?, verification_token = ?, reset_token = ?, is_blocked = ?, failed_login_attempts = ? WHERE id = ?`,
+    `UPDATE users SET name = ?, email = ?, password = ?, role = ?, bio = ?, avatar = ?, plan = ?, storage_limit = ?, is_verified = ?, verification_token = ?, reset_token = ?, is_blocked = ?, failed_login_attempts = ?, session_version = ? WHERE id = ?`,
     [
       mapped.name,
       mapped.email,
@@ -661,58 +828,86 @@ app.patch('/api/users/:id', async (req, res) => {
       mapped.resetToken || null,
       mapped.isBlocked ? 1 : 0,
       mapped.failedLoginAttempts,
+      nextSessionVersion,
       id
     ]
   )
   const sessionInvalidated = mapped.isBlocked ? clearStoredSessionIfMatches(id) : false
+  if (shouldBumpSession) {
+    const reqSession = resolveSessionFromRequest(req)
+    if (reqSession.user?.id === id) clearSessionCookie(res)
+  }
   res.json({ ...sanitizeUser(mapped), sessionInvalidated })
 })
 
 app.get('/api/session', (req, res) => {
-  const userId = getStoredSessionUserId()
-  if (!userId) {
+  const { user, reason } = resolveSessionFromRequest(req)
+  if (!user) {
+    if (reason) clearSessionCookie(res)
+    if (reason === 'account_blocked') {
+      return res.json({
+        currentUserId: null,
+        sessionClosedReason: 'account_blocked',
+        message: 'Tu sesión se cerró porque tu cuenta fue bloqueada. Contacta al soporte técnico.'
+      })
+    }
+    if (reason === 'session_invalidated') {
+      return res.json({
+        currentUserId: null,
+        sessionClosedReason: 'session_invalidated',
+        message: 'Tu sesión fue cerrada porque se restableció tu contraseña.'
+      })
+    }
     return res.json({ currentUserId: null })
   }
 
-  const userRow = queryOne('SELECT id, is_blocked FROM users WHERE id = ?', [userId])
-  if (!userRow) {
-    clearStoredSessionIfMatches(userId)
-    return res.json({ currentUserId: null })
-  }
-
-  if (userRow.is_blocked) {
-    clearStoredSessionIfMatches(userId)
-    return res.json({
-      currentUserId: null,
-      sessionClosedReason: 'account_blocked',
-      message: 'Tu sesión se cerró porque tu cuenta fue bloqueada. Contacta al soporte técnico.'
-    })
-  }
-
-  res.json({ currentUserId: userId })
+  res.json({ currentUserId: user.id })
 })
 
 app.put('/api/session', (req, res) => {
   const { currentUserId } = req.body
   if (currentUserId) {
-    const userRow = queryOne('SELECT id, is_blocked FROM users WHERE id = ?', [currentUserId])
+    const userRow = queryOne('SELECT * FROM users WHERE id = ?', [currentUserId])
     if (!userRow) {
       return res.status(404).json({ error: 'Usuario no encontrado.' })
     }
     if (userRow.is_blocked) {
       clearStoredSessionIfMatches(currentUserId)
+      clearSessionCookie(res)
       return res.status(403).json({
         error: BLOCKED_ACCOUNT_LOGIN_MESSAGE,
         isBlocked: true
       })
     }
+    setSessionCookie(res, userRow)
+    return res.json({ currentUserId: userRow.id })
   }
+  clearSessionCookie(res)
   runStatement(
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-    ['current_user_id', JSON.stringify(currentUserId || null)]
+    ['current_user_id', JSON.stringify(null)]
   )
-  res.json({ currentUserId: currentUserId || null })
+  res.json({ currentUserId: null })
 })
+
+const findDuplicateFolder = ({ userId, name, parentId, excludeId = null }) => {
+  const cleanName = String(name || '').trim()
+  if (!cleanName) return null
+  if (excludeId) {
+    return queryOne(
+      `SELECT id FROM folders
+       WHERE user_id = ? AND is_deleted = 0 AND LOWER(TRIM(name)) = LOWER(?)
+         AND COALESCE(parent_id, '') = COALESCE(?, '') AND id != ?`,
+      [userId, cleanName, parentId || '', excludeId]
+    )
+  }
+  return queryOne(
+    `SELECT id FROM folders
+     WHERE user_id = ? AND is_deleted = 0 AND LOWER(TRIM(name)) = LOWER(?)
+       AND COALESCE(parent_id, '') = COALESCE(?, '')`,
+    [userId, cleanName, parentId || '']
+  )
+}
 
 app.get('/api/folders', (req, res) => {
   const rows = queryAll('SELECT * FROM folders ORDER BY created_at DESC')
@@ -720,14 +915,28 @@ app.get('/api/folders', (req, res) => {
 })
 
 app.post('/api/folders', (req, res) => {
-  const f = req.body
+  const f = req.body || {}
+  const cleanName = String(f.name || '').trim()
+  if (!cleanName) {
+    return res.status(400).json({ error: 'El nombre de la carpeta es obligatorio.' })
+  }
+  const duplicate = findDuplicateFolder({
+    userId: f.userId,
+    name: cleanName,
+    parentId: f.parentId || null
+  })
+  if (duplicate) {
+    return res.status(409).json({
+      error: 'Ya existe una carpeta con ese nombre en esta ubicación.'
+    })
+  }
   runStatement(
     `INSERT INTO folders (id, user_id, name, parent_id, color, is_deleted, deleted_at, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       f.id,
       f.userId,
-      f.name,
+      cleanName,
       f.parentId || null,
       f.color || '#6366f1',
       f.isDeleted ? 1 : 0,
@@ -735,7 +944,7 @@ app.post('/api/folders', (req, res) => {
       f.createdAt
     ]
   )
-  res.json(f)
+  res.json({ ...f, name: cleanName })
 })
 
 app.patch('/api/folders/:id', (req, res) => {
@@ -744,6 +953,23 @@ app.patch('/api/folders/:id', (req, res) => {
   if (!existing) return res.status(404).json({ error: 'Carpeta no encontrada' })
 
   const mapped = { ...mapFolder(existing), ...req.body }
+  mapped.name = String(mapped.name || '').trim()
+  if (!mapped.isDeleted && req.body.name !== undefined) {
+    if (!mapped.name) {
+      return res.status(400).json({ error: 'El nombre de la carpeta es obligatorio.' })
+    }
+    const duplicate = findDuplicateFolder({
+      userId: mapped.userId,
+      name: mapped.name,
+      parentId: mapped.parentId || null,
+      excludeId: id
+    })
+    if (duplicate) {
+      return res.status(409).json({
+        error: 'Ya existe una carpeta con ese nombre en esta ubicación.'
+      })
+    }
+  }
   runStatement(
     `UPDATE folders SET name = ?, parent_id = ?, color = ?, is_deleted = ?, deleted_at = ? WHERE id = ?`,
     [
@@ -900,7 +1126,9 @@ app.get('/api/stats/:userId', (req, res) => {
     [userId]
   )
   const linkSummary = queryOne(
-    `SELECT COUNT(*) AS link_count, COALESCE(SUM(downloads_count), 0) AS total_downloads
+    `SELECT
+       COALESCE(SUM(CASE WHEN is_revoked = 0 THEN 1 ELSE 0 END), 0) AS link_count,
+       COALESCE(SUM(downloads_count), 0) AS total_downloads
      FROM download_links WHERE user_id = ?`,
     [userId]
   )
@@ -1123,11 +1351,49 @@ app.get('/api/download-links', (req, res) => {
   res.json(rows.map(mapLink))
 })
 
+app.get('/api/reports/traceability', (req, res) => {
+  const targetType = String(req.query.targetType || '').trim()
+  const targetId = String(req.query.targetId || '').trim()
+  const userId = String(req.query.userId || '').trim()
+
+  const clauses = []
+  const params = []
+  if (targetType) {
+    clauses.push('target_type = ?')
+    params.push(targetType)
+  }
+  if (targetId) {
+    clauses.push('target_id = ?')
+    params.push(targetId)
+  }
+  if (userId) {
+    clauses.push('user_id = ?')
+    params.push(userId)
+  }
+  const whereClause = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''
+  const rows = queryAll(
+    `SELECT * FROM download_links ${whereClause} ORDER BY created_at DESC`,
+    params
+  )
+  const now = new Date()
+  res.json(
+    rows.map(row => {
+      const link = mapLink(row)
+      const isExpired = Boolean(link.expiresAt && new Date(link.expiresAt) < now)
+      return {
+        ...link,
+        requiresPassword: Boolean(link.password),
+        status: link.isRevoked ? 'Revocado' : isExpired ? 'Expirado' : 'Activo'
+      }
+    })
+  )
+})
+
 app.post('/api/download-links', (req, res) => {
   const l = req.body
   runStatement(
-    `INSERT INTO download_links (id, user_id, target_type, target_id, title, token, password, include_password_in_url, expires_at, downloads_count, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO download_links (id, user_id, target_type, target_id, title, token, password, include_password_in_url, expires_at, downloads_count, is_revoked, revoked_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       l.id,
       l.userId,
@@ -1139,16 +1405,21 @@ app.post('/api/download-links', (req, res) => {
       l.includePasswordInUrl ? 1 : 0,
       l.expiresAt || null,
       l.downloadsCount || 0,
+      0,
+      null,
       l.createdAt
     ]
   )
-  res.json(l)
+  res.json({ ...l, isRevoked: false, revokedAt: null })
 })
 
 app.patch('/api/download-links/:id', (req, res) => {
   const { id } = req.params
   const existing = queryOne('SELECT * FROM download_links WHERE id = ?', [id])
   if (!existing) return res.status(404).json({ error: 'Enlace no encontrado' })
+  if (existing.is_revoked) {
+    return res.status(410).json({ error: 'Este enlace ha sido revocado.', isRevoked: true })
+  }
 
   // Un enlace público a un archivo restringido no puede registrar descargas
   if (existing.target_type === 'file') {
@@ -1174,6 +1445,12 @@ app.post('/api/download-links/:id/record-download', (req, res) => {
   const { id } = req.params
   const link = queryOne('SELECT * FROM download_links WHERE id = ?', [id])
   if (!link) return res.status(404).json({ error: 'Enlace no encontrado' })
+  if (link.is_revoked) {
+    return res.status(410).json({ error: 'Este enlace de descarga ha sido revocado.', isRevoked: true })
+  }
+  if (link.expires_at && new Date(link.expires_at) < new Date()) {
+    return res.status(410).json({ error: 'Este enlace de descarga ha expirado.', isExpired: true })
+  }
 
   const fileId = link.target_type === 'file'
     ? link.target_id
@@ -1212,14 +1489,54 @@ app.post('/api/download-links/:id/record-download', (req, res) => {
   })
 })
 
+app.patch('/api/download-links/:id/revoke', (req, res) => {
+  const { id } = req.params
+  const existing = queryOne('SELECT * FROM download_links WHERE id = ?', [id])
+  if (!existing) return res.status(404).json({ error: 'Enlace no encontrado' })
+
+  const revokedAt = existing.revoked_at || new Date().toISOString()
+  runStatement(
+    'UPDATE download_links SET is_revoked = 1, revoked_at = ? WHERE id = ?',
+    [revokedAt, id]
+  )
+  res.json({
+    revoked: true,
+    link: mapLink(queryOne('SELECT * FROM download_links WHERE id = ?', [id]))
+  })
+})
+
 app.delete('/api/download-links/:id', (req, res) => {
-  runStatement('DELETE FROM download_links WHERE id = ?', [req.params.id])
-  res.json({ deleted: true })
+  const { id } = req.params
+  if (isTruthyFlag(req.query.permanent)) {
+    runStatement('DELETE FROM download_links WHERE id = ?', [id])
+    return res.json({ deleted: true })
+  }
+
+  const existing = queryOne('SELECT * FROM download_links WHERE id = ?', [id])
+  if (!existing) return res.json({ revoked: true, link: null })
+
+  const revokedAt = existing.revoked_at || new Date().toISOString()
+  runStatement(
+    'UPDATE download_links SET is_revoked = 1, revoked_at = ? WHERE id = ?',
+    [revokedAt, id]
+  )
+  res.json({
+    revoked: true,
+    link: mapLink(queryOne('SELECT * FROM download_links WHERE id = ?', [id]))
+  })
 })
 
 app.delete('/api/download-links/by-target/:targetId', (req, res) => {
-  runStatement('DELETE FROM download_links WHERE target_id = ?', [req.params.targetId])
-  res.json({ deleted: true })
+  if (isTruthyFlag(req.query.permanent)) {
+    runStatement('DELETE FROM download_links WHERE target_id = ?', [req.params.targetId])
+    return res.json({ deleted: true })
+  }
+  const revokedAt = new Date().toISOString()
+  runStatement(
+    'UPDATE download_links SET is_revoked = 1, revoked_at = ? WHERE target_id = ? AND is_revoked = 0',
+    [revokedAt, req.params.targetId]
+  )
+  res.json({ revoked: true })
 })
 
 app.get('/api/chat-messages', (req, res) => {
@@ -1331,8 +1648,18 @@ app.patch('/api/chat-messages/:id', (req, res) => {
 })
 
 app.delete('/api/chat-messages/:id', (req, res) => {
-  runStatement('DELETE FROM chat_messages WHERE id = ?', [req.params.id])
-  res.json({ deleted: true })
+  if (isTruthyFlag(req.query.permanent)) {
+    runStatement('DELETE FROM chat_messages WHERE id = ?', [req.params.id])
+    return res.json({ deleted: true })
+  }
+  const existing = queryOne('SELECT * FROM chat_messages WHERE id = ?', [req.params.id])
+  if (!existing) return res.status(404).json({ error: 'Mensaje no encontrado' })
+  runStatement('UPDATE chat_messages SET is_moderated = 1 WHERE id = ?', [req.params.id])
+  res.json({
+    deleted: true,
+    moderated: true,
+    message: mapMessage(queryOne('SELECT * FROM chat_messages WHERE id = ?', [req.params.id]))
+  })
 })
 
 app.get('/api/emails', (req, res) => {

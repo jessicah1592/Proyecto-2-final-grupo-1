@@ -1,20 +1,36 @@
 import React, { useState } from 'react'
-import { X, User, FileText, Upload, Check, Save } from 'lucide-react'
+import { X, User, FileText, Upload, Check, Save, AlertCircle } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { AVATAR_PRESETS } from '../../utils/helpers'
+import {
+  hasAllowedFullNameCharacters,
+  isValidFullName,
+  isAllowedAvatarFile
+} from '../../utils/validation'
 
 export const ProfileModal = ({ isOpen, onClose }) => {
   const { currentUser, updateProfile } = useAuth()
   if (!isOpen || !currentUser) return null
 
   const [name, setName] = useState(currentUser.name || '')
+  const [nameInputInvalid, setNameInputInvalid] = useState(false)
   const [bio, setBio] = useState(currentUser.bio || '')
   const [avatar, setAvatar] = useState(currentUser.avatar || AVATAR_PRESETS[0])
+  const [error, setError] = useState('')
   const [savedSuccess, setSavedSuccess] = useState(false)
 
   const handleFileUpload = (e) => {
     const file = e.target.files[0]
     if (file) {
+      if (!isAllowedAvatarFile(file)) {
+        setError('La foto de perfil debe estar en formato .jpg o .png.')
+        return
+      }
+      if (file.size > 2 * 1024 * 1024) {
+        setError('La imagen de perfil no debe superar 2 MB')
+        return
+      }
+      setError('')
       const reader = new FileReader()
       reader.onload = (event) => {
         setAvatar(event.target.result)
@@ -25,6 +41,11 @@ export const ProfileModal = ({ isOpen, onClose }) => {
 
   const handleSave = (e) => {
     e.preventDefault()
+    setError('')
+    if (!isValidFullName(name)) {
+      setError('El nombre solo puede contener letras, guiones (-), guiones bajos (_), puntos (.) y espacios.')
+      return
+    }
     updateProfile({ name, bio, avatar })
     setSavedSuccess(true)
     setTimeout(() => {
@@ -50,6 +71,13 @@ export const ProfileModal = ({ isOpen, onClose }) => {
         </div>
 
         <form onSubmit={handleSave} className="p-6 space-y-4">
+          {error && (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2.5 text-xs text-rose-700">
+              <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+              <span>{error}</span>
+            </div>
+          )}
+
           <div className="flex items-center gap-4">
             <img
               src={avatar}
@@ -76,7 +104,7 @@ export const ProfileModal = ({ isOpen, onClose }) => {
                   <span>Subir</span>
                   <input
                     type="file"
-                    accept="image/*"
+                    accept=".jpg,.jpeg,.png,image/jpeg,image/png"
                     onChange={handleFileUpload}
                     className="hidden"
                   />
@@ -93,10 +121,23 @@ export const ProfileModal = ({ isOpen, onClose }) => {
                 type="text"
                 required
                 value={name}
-                onChange={e => setName(e.target.value)}
+                onChange={e => {
+                  const value = e.target.value
+                  if (hasAllowedFullNameCharacters(value)) {
+                    setName(value)
+                    setNameInputInvalid(false)
+                  } else {
+                    setNameInputInvalid(true)
+                  }
+                }}
                 className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-indigo-500"
               />
             </div>
+            {nameInputInvalid && (
+              <p className="text-xs font-semibold text-rose-600">
+                Solo se permiten letras, números, guiones (-), guiones bajos (_), puntos (.) y espacios.
+              </p>
+            )}
           </div>
 
           <div className="space-y-1.5">

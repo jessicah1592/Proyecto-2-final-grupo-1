@@ -107,10 +107,22 @@ export const FileProvider = ({ children }) => {
       .reduce((sum, file) => sum + (file.size || 0), 0)
   }
 
-  const createFolder = ({ name, parentId, color = '#6366f1', userId }) => {
+  const createFolder = async ({ name, parentId, color = '#6366f1', userId }) => {
+    const trimmed = String(name || '').trim()
+    const hasDuplicate = folders.some(
+      f =>
+        f.userId === userId &&
+        !f.isDeleted &&
+        (f.parentId || null) === (parentId || null) &&
+        f.name.trim().toLowerCase() === trimmed.toLowerCase()
+    )
+    if (hasDuplicate) {
+      throw new Error('Ya existe una carpeta con ese nombre en esta ubicación.')
+    }
+
     const newFolder = {
       id: generateId(),
-      name: name.trim(),
+      name: trimmed,
       userId,
       parentId: parentId || null,
       color,
@@ -118,21 +130,35 @@ export const FileProvider = ({ children }) => {
       deletedAt: null,
       createdAt: new Date().toISOString()
     }
-    setFolders(prev => [newFolder, ...prev])
-    apiRequest('/folders', {
+    await apiRequest('/folders', {
       method: 'POST',
       body: JSON.stringify(newFolder)
-    }).catch(() => {})
+    })
+    setFolders(prev => [newFolder, ...prev])
     return newFolder
   }
 
-  const renameFolder = (folderId, newName) => {
-    const trimmed = newName.trim()
-    setFolders(prev => prev.map(f => f.id === folderId ? { ...f, name: trimmed } : f))
-    apiRequest(`/folders/${folderId}`, {
+  const renameFolder = async (folderId, newName) => {
+    const trimmed = String(newName || '').trim()
+    const target = folders.find(f => f.id === folderId)
+    if (target) {
+      const hasDuplicate = folders.some(
+        f =>
+          f.id !== folderId &&
+          f.userId === target.userId &&
+          !f.isDeleted &&
+          (f.parentId || null) === (target.parentId || null) &&
+          f.name.trim().toLowerCase() === trimmed.toLowerCase()
+      )
+      if (hasDuplicate) {
+        throw new Error('Ya existe una carpeta con ese nombre en esta ubicación.')
+      }
+    }
+    await apiRequest(`/folders/${folderId}`, {
       method: 'PATCH',
       body: JSON.stringify({ name: trimmed })
-    }).catch(() => {})
+    })
+    setFolders(prev => prev.map(f => f.id === folderId ? { ...f, name: trimmed } : f))
   }
 
   const getAllDescendantFolderIds = (folderId, allFolders = folders) => {
@@ -165,10 +191,14 @@ export const FileProvider = ({ children }) => {
       return f
     }))
 
-    setDownloadLinks(prev => prev.filter(l => {
-      if (l.targetType === 'folder' && folderIdsToDelete.includes(l.targetId)) return false
-      if (l.targetType === 'file' && fileIdsToDelete.includes(l.targetId)) return false
-      return true
+    setDownloadLinks(prev => prev.map(l => {
+      if (l.targetType === 'folder' && folderIdsToDelete.includes(l.targetId) && !l.isRevoked) {
+        return { ...l, isRevoked: true, revokedAt: now }
+      }
+      if (l.targetType === 'file' && fileIdsToDelete.includes(l.targetId) && !l.isRevoked) {
+        return { ...l, isRevoked: true, revokedAt: now }
+      }
+      return l
     }))
 
     if (currentFolderId && folderIdsToDelete.includes(currentFolderId)) {
@@ -261,7 +291,11 @@ export const FileProvider = ({ children }) => {
   const deleteFile = (fileId) => {
     const now = new Date().toISOString()
     setFiles(prev => prev.map(f => f.id === fileId ? { ...f, isDeleted: true, deletedAt: now } : f))
-    setDownloadLinks(prev => prev.filter(l => !(l.targetType === 'file' && l.targetId === fileId)))
+    setDownloadLinks(prev => prev.map(l =>
+      l.targetType === 'file' && l.targetId === fileId && !l.isRevoked
+        ? { ...l, isRevoked: true, revokedAt: now }
+        : l
+    ))
 
     apiRequest(`/files/${fileId}`, {
       method: 'PATCH',
@@ -295,11 +329,11 @@ export const FileProvider = ({ children }) => {
 
     deletedFileIds.forEach(fid => {
       apiRequest(`/files/${fid}`, { method: 'DELETE' }).catch(() => {})
-      apiRequest(`/download-links/by-target/${fid}`, { method: 'DELETE' }).catch(() => {})
+      apiRequest(`/download-links/by-target/${fid}?permanent=1`, { method: 'DELETE' }).catch(() => {})
     })
     deletedFolderIds.forEach(foid => {
       apiRequest(`/folders/${foid}`, { method: 'DELETE' }).catch(() => {})
-      apiRequest(`/download-links/by-target/${foid}`, { method: 'DELETE' }).catch(() => {})
+      apiRequest(`/download-links/by-target/${foid}?permanent=1`, { method: 'DELETE' }).catch(() => {})
     })
   }
 
@@ -356,6 +390,8 @@ export const FileProvider = ({ children }) => {
       includePasswordInUrl: Boolean(includePasswordInUrl),
       expiresAt: expiresAt || null,
       downloadsCount: 0,
+      isRevoked: false,
+      revokedAt: null,
       createdAt: new Date().toISOString()
     }
 
@@ -368,8 +404,11 @@ export const FileProvider = ({ children }) => {
   }
 
   const revokeDownloadLink = (linkId) => {
-    setDownloadLinks(prev => prev.filter(l => l.id !== linkId))
-    apiRequest(`/download-links/${linkId}`, { method: 'DELETE' }).catch(() => {})
+    const now = new Date().toISOString()
+    setDownloadLinks(prev => prev.map(l =>
+      l.id === linkId ? { ...l, isRevoked: true, revokedAt: l.revokedAt || now } : l
+    ))
+    apiRequest(`/download-links/${linkId}/revoke`, { method: 'PATCH' }).catch(() => {})
   }
 
   const recordDownload = async (linkId, fileId = null) => {

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { X, Lock, CheckCircle2, AlertCircle, KeyRound, RefreshCw } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
+import { isStrongPassword, PASSWORD_REQUIREMENT_TEXT } from '../../utils/validation'
 
 export const ResetPasswordModal = ({
   isOpen,
@@ -75,8 +76,8 @@ export const ResetPasswordModal = ({
     if (isSubmitting || tokenStatus !== 'valid') return
     setError('')
 
-    if (newPassword.length < 6) {
-      setError('La contraseña debe tener mínimo 6 caracteres.')
+    if (!isStrongPassword(newPassword)) {
+      setError(PASSWORD_REQUIREMENT_TEXT)
       return
     }
 
@@ -204,13 +205,14 @@ export const ResetPasswordModal = ({
                   <input
                     type="password"
                     required
-                    minLength={6}
+                    minLength={8}
                     value={newPassword}
                     onChange={e => setNewPassword(e.target.value)}
-                    placeholder="Mínimo 6 caracteres"
+                    placeholder="Mínimo 8 caracteres"
                     className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-indigo-500 focus:bg-white"
                   />
                 </div>
+                <p className="text-[11px] text-slate-400">{PASSWORD_REQUIREMENT_TEXT}</p>
               </div>
 
               <div className="space-y-1.5">
@@ -220,7 +222,7 @@ export const ResetPasswordModal = ({
                   <input
                     type="password"
                     required
-                    minLength={6}
+                    minLength={8}
                     value={confirmPassword}
                     onChange={e => setConfirmPassword(e.target.value)}
                     placeholder="Repite tu nueva contraseña"

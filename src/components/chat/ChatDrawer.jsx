@@ -239,7 +239,7 @@ export const ChatDrawer = () => {
                       >
                         {lastMsg && !(u.isBlocked && u.role !== 'admin' && !isAdmin)
                           ? lastMsg.isModerated
-                            ? '[Mensaje retirado por moderación]'
+                            ? 'Este mensaje ha sido eliminado por el equipo de moderación'
                             : lastMsg.text
                           : u.email}
                       </p>
@@ -297,21 +297,24 @@ export const ChatDrawer = () => {
                 ) : (
                   conversation.map(msg => {
                     const isMe = msg.senderId === currentUser.id
+                    const senderUser = users.find(u => u.id === msg.senderId)
+                    const displayAvatar = senderUser?.avatar || msg.senderAvatar
+                    const displayName = senderUser?.name || msg.senderName
                     return (
                       <div
                         key={msg.id}
                         className={`flex gap-2.5 ${isMe ? 'flex-row-reverse' : 'flex-row'} items-start group`}
                       >
                         <img
-                          src={msg.senderAvatar}
-                          alt={msg.senderName}
+                          src={displayAvatar}
+                          alt={displayName}
                           className="w-7 h-7 rounded-lg object-cover ring-1 ring-slate-200 shrink-0 mt-0.5"
                         />
 
                         <div className={`max-w-[78%] flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
                           <div className="flex items-center gap-1.5 mb-0.5">
                             <span className="text-[10px] font-bold text-slate-600 truncate max-w-[120px]">
-                              {msg.senderName}
+                              {displayName}
                             </span>
                             <span className="text-[9px] text-slate-400">
                               {new Date(msg.createdAt).toLocaleTimeString([], {
@@ -332,8 +335,8 @@ export const ChatDrawer = () => {
                           >
                             {msg.isModerated ? (
                               <span className="flex items-center gap-1 text-[11px]">
-                                <AlertTriangle className="w-3 h-3 text-rose-500" />
-                                [Mensaje retirado por moderación]
+                                <AlertTriangle className="w-3 h-3 text-rose-500 shrink-0" />
+                                Este mensaje ha sido eliminado por el equipo de moderación
                               </span>
                             ) : (
                               <p className="whitespace-pre-wrap break-words">{msg.text}</p>

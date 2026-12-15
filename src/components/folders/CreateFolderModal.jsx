@@ -23,6 +23,7 @@ export const CreateFolderModal = ({ isOpen, onClose, folderToEdit }) => {
   const [error, setError] = useState('')
 
   useEffect(() => {
+    setError('')
     if (folderToEdit) {
       setName(folderToEdit.name)
       setColor(folderToEdit.color || COLOR_OPTIONS[0])
@@ -34,25 +35,29 @@ export const CreateFolderModal = ({ isOpen, onClose, folderToEdit }) => {
 
   if (!isOpen) return null
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
+    setError('')
     if (!name.trim()) {
       setError('Por favor ingresa un nombre para la carpeta.')
       return
     }
 
-    if (folderToEdit) {
-      renameFolder(folderToEdit.id, name)
-    } else {
-      createFolder({
-        name,
-        parentId: currentFolderId,
-        color,
-        userId: currentUser.id
-      })
+    try {
+      if (folderToEdit) {
+        await renameFolder(folderToEdit.id, name)
+      } else {
+        await createFolder({
+          name,
+          parentId: currentFolderId,
+          color,
+          userId: currentUser.id
+        })
+      }
+      onClose()
+    } catch (err) {
+      setError(err.message || 'No se pudo guardar la carpeta.')
     }
-
-    onClose()
   }
 
   return (

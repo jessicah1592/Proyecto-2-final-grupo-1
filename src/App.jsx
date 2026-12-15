@@ -174,7 +174,8 @@ const AppContent = () => {
       if (window.location.search.includes('verify=')) {
         window.history.replaceState({}, '', window.location.pathname)
       }
-      alert(`¡Cuenta (${email}) confirmada exitosamente! Ya puedes utilizar la plataforma.`)
+      alert(`¡Cuenta (${email}) confirmada exitosamente! Ya puedes iniciar sesión.`)
+      setIsLoginOpen(true)
     } catch (e) {
       handleOpenVerifyModal(email, token)
     }
@@ -332,6 +333,7 @@ const AppContent = () => {
         onClose={() => setIsVerifyOpen(false)}
         targetEmail={verifyEmailTarget}
         defaultToken={verifyTokenTarget}
+        onOpenLogin={() => setIsLoginOpen(true)}
       />
 
       <ForgotPasswordModal
