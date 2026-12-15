@@ -76,7 +76,8 @@ export const FileProvider = ({ children }) => {
         const state = await apiRequest('/files-state')
         if (!active) return
         const serverFiles = new Map(state.files.map(f => [f.id, f]))
-        const serverFolderIds = new Set(state.folderIds)
+        const serverFolders = new Map((state.folders || []).map(f => [f.id, f]))
+        const serverFolderIds = new Set(state.folderIds || [])
         const now = Date.now()
         const isRecent = (record) => now - new Date(record.createdAt).getTime() < LOCAL_RECORD_GRACE_MS
 
@@ -101,8 +102,24 @@ export const FileProvider = ({ children }) => {
           return changed ? next : prev
         })
         setFolders(prev => {
-          const next = prev.filter(f => serverFolderIds.has(f.id) || isRecent(f))
-          return next.length === prev.length ? prev : next
+          let changed = false
+          const next = prev
+            .filter(f => {
+              if (!serverFolderIds.has(f.id) && !isRecent(f)) {
+                changed = true
+                return false
+              }
+              return true
+            })
+            .map(f => {
+              const s = serverFolders.get(f.id)
+              if (s && (Boolean(s.isRestricted) !== Boolean(f.isRestricted) || (s.restrictionReason || null) !== (f.restrictionReason || null))) {
+                changed = true
+                return { ...f, isRestricted: Boolean(s.isRestricted), restrictionReason: s.restrictionReason || null }
+              }
+              return f
+            })
+          return changed ? next : prev
         })
       } catch (e) {
       }
@@ -350,12 +367,20 @@ export const FileProvider = ({ children }) => {
     })
   }
 
-  const moveFile = (fileId, targetFolderId) => {
+  const moveFile = async (fileId, targetFolderId) => {
+    const previous = files.find(f => f.id === fileId)
     setFiles(prev => prev.map(f => f.id === fileId ? { ...f, folderId: targetFolderId || null } : f))
-    apiRequest(`/files/${fileId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ folderId: targetFolderId || null })
-    }).catch(() => {})
+    try {
+      await apiRequest(`/files/${fileId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ folderId: targetFolderId || null })
+      })
+    } catch (err) {
+      if (previous) {
+        setFiles(prev => prev.map(f => f.id === fileId ? previous : f))
+      }
+      throw err
+    }
   }
 
   const duplicateFile = async (fileId, targetFolderId, userId, userStorageLimit) => {
@@ -390,7 +415,7 @@ export const FileProvider = ({ children }) => {
     return copy
   }
 
-  const createDownloadLink = ({ targetType, targetId, title, password, includePasswordInUrl, expiresAt, userId }) => {
+  const createDownloadLink = async ({ targetType, targetId, title, password, includePasswordInUrl, expiresAt, userId }) => {
     const token = generateToken(10)
     const newLink = {
       id: generateId(),
@@ -408,11 +433,11 @@ export const FileProvider = ({ children }) => {
       createdAt: new Date().toISOString()
     }
 
-    setDownloadLinks(prev => [newLink, ...prev])
-    apiRequest('/download-links', {
+    await apiRequest('/download-links', {
       method: 'POST',
       body: JSON.stringify(newLink)
-    }).catch(() => {})
+    })
+    setDownloadLinks(prev => [newLink, ...prev])
     return newLink
   }
 
@@ -444,6 +469,94 @@ export const FileProvider = ({ children }) => {
       ))
     }
     return result
+  }
+
+  const getRestrictedAncestor = (folderId) => {
+    let cursor = folderId || null
+    const visited = new Set()
+    while (cursor && !visited.has(cursor)) {
+      visited.add(cursor)
+      const folder = folders.find(f => f.id === cursor)
+      if (!folder) break
+      if (folder.isRestricted) return folder
+      cursor = folder.parentId || null
+    }
+    return null
+  }
+
+  const getFileRestrictionState = (file) => {
+    if (!file) return { isRestricted: false, reason: null }
+    if (file.isRestricted) {
+      return {
+        isRestricted: true,
+        reason: file.restrictionReason || 'Contenido sujeto a moderación.'
+      }
+    }
+    const restrictedParent = getRestrictedAncestor(file.folderId)
+    if (restrictedParent) {
+      return {
+        isRestricted: true,
+        reason: restrictedParent.restrictionReason || `La carpeta "${restrictedParent.name}" está restringida por moderación.`
+      }
+    }
+    return { isRestricted: false, reason: null }
+  }
+
+  const adminRestrictFolder = async (folderId, reason) => {
+    const textReason = (reason || '').trim() || 'Restringida por moderación del administrador.'
+    const previous = folders.find(f => f.id === folderId)
+    setFolders(prev => prev.map(f => f.id === folderId ? {
+      ...f,
+      isRestricted: true,
+      restrictionReason: textReason
+    } : f))
+    try {
+      const result = await apiRequest(`/folders/${folderId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          isRestricted: true,
+          restrictionReason: textReason,
+          actorId: currentUser?.id
+        })
+      })
+      if (result?.notification) addEmailRecord(result.notification)
+      return result
+    } catch (err) {
+      setFolders(prev => prev.map(f => f.id === folderId ? {
+        ...f,
+        isRestricted: Boolean(previous?.isRestricted),
+        restrictionReason: previous?.restrictionReason || null
+      } : f))
+      alert(err.message || 'No se pudo restringir la carpeta.')
+      return null
+    }
+  }
+
+  const adminUnrestrictFolder = async (folderId) => {
+    const previous = folders.find(f => f.id === folderId)
+    setFolders(prev => prev.map(f => f.id === folderId ? {
+      ...f,
+      isRestricted: false,
+      restrictionReason: null
+    } : f))
+    try {
+      return await apiRequest(`/folders/${folderId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          isRestricted: false,
+          restrictionReason: null,
+          actorId: currentUser?.id
+        })
+      })
+    } catch (err) {
+      setFolders(prev => prev.map(f => f.id === folderId ? {
+        ...f,
+        isRestricted: Boolean(previous?.isRestricted),
+        restrictionReason: previous?.restrictionReason || null
+      } : f))
+      alert(err.message || 'No se pudo habilitar la carpeta.')
+      return null
+    }
   }
 
   const adminRestrictFile = async (fileId, reason) => {
@@ -601,6 +714,10 @@ export const FileProvider = ({ children }) => {
         recordDownload,
         adminRestrictFile,
         adminUnrestrictFile,
+        adminRestrictFolder,
+        adminUnrestrictFolder,
+        getRestrictedAncestor,
+        getFileRestrictionState,
         adminDeleteFilePermanently,
         adminDeleteFolderPermanently
       }}

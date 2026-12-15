@@ -40,6 +40,8 @@ export const AdminDashboard = ({ onPreviewFile }) => {
     getUserStorageUsed,
     adminRestrictFile,
     adminUnrestrictFile,
+    adminRestrictFolder,
+    adminUnrestrictFolder,
     adminDeleteFilePermanently,
     adminDeleteFolderPermanently
   } = useFiles()
@@ -55,6 +57,7 @@ export const AdminDashboard = ({ onPreviewFile }) => {
   const [resettingUserId, setResettingUserId] = useState(null)
   const [newPasswordInput, setNewPasswordInput] = useState('')
   const [restrictingFileId, setRestrictingFileId] = useState(null)
+  const [restrictingFolderId, setRestrictingFolderId] = useState(null)
   const [restrictionReason, setRestrictionReason] = useState('')
   const [deletingFileId, setDeletingFileId] = useState(null)
   const [deletingFolderId, setDeletingFolderId] = useState(null)
@@ -66,6 +69,10 @@ export const AdminDashboard = ({ onPreviewFile }) => {
   )
 
   const filteredFiles = files.filter(f =>
+    f.name.toLowerCase().includes(searchTerm.toLowerCase())
+  )
+
+  const filteredFolders = folders.filter(f =>
     f.name.toLowerCase().includes(searchTerm.toLowerCase())
   )
 
@@ -81,6 +88,13 @@ export const AdminDashboard = ({ onPreviewFile }) => {
     if (!restrictionReason.trim()) return
     adminRestrictFile(fileId, restrictionReason.trim())
     setRestrictingFileId(null)
+    setRestrictionReason('')
+  }
+
+  const handleRestrictFolderSubmit = async (folderId) => {
+    if (!restrictionReason.trim()) return
+    await adminRestrictFolder(folderId, restrictionReason.trim())
+    setRestrictingFolderId(null)
     setRestrictionReason('')
   }
 
@@ -452,12 +466,13 @@ export const AdminDashboard = ({ onPreviewFile }) => {
                 <tr>
                   <th className="p-4">Carpeta</th>
                   <th className="p-4">Propietario</th>
+                  <th className="p-4">Estado</th>
                   <th className="p-4">Fecha Creación</th>
                   <th className="p-4 text-right">Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {folders.map(folder => {
+                {filteredFolders.map(folder => {
                   const owner = users.find(u => u.id === folder.userId)
                   const containedFiles = files.filter(f => f.folderId === folder.id && !f.isDeleted).length
                   return (
@@ -466,7 +481,9 @@ export const AdminDashboard = ({ onPreviewFile }) => {
                         <Folder className="w-5 h-5 text-indigo-500 shrink-0" />
                         <div>
                           <p className="font-bold text-slate-800">{folder.name}</p>
-                          <p className="text-[11px] text-slate-400">{containedFiles} archivos contenidos</p>
+                          <p className="text-[11px] text-slate-400">
+                            {containedFiles} archivos contenidos{folder.isDeleted ? ' · En papelera' : ''}
+                          </p>
                         </div>
                       </td>
 
@@ -474,21 +491,83 @@ export const AdminDashboard = ({ onPreviewFile }) => {
                         {owner?.name || 'Usuario'} ({owner?.email})
                       </td>
 
+                      <td className="p-4">
+                        {folder.isRestricted ? (
+                          <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-700 font-bold text-[10px]">
+                            Restringida: {folder.restrictionReason}
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold text-[10px]">
+                            Permitida
+                          </span>
+                        )}
+                      </td>
+
                       <td className="p-4 text-slate-500">
                         {formatDate(folder.createdAt)}
                       </td>
 
                       <td className="p-4 text-right">
-                        <button
-                          onClick={() => {
-                            setDeletionReason('')
-                            setDeletingFolderId(folder.id)
-                          }}
-                          className="px-3 py-1 bg-rose-50 text-rose-600 hover:bg-rose-100 font-bold text-xs rounded-lg inline-flex items-center gap-1"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Eliminar Definitivamente</span>
-                        </button>
+                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                          {folder.isRestricted ? (
+                            <button
+                              onClick={() => adminUnrestrictFolder(folder.id)}
+                              className="px-2.5 py-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold text-xs rounded-lg inline-flex items-center gap-1"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Habilitar</span>
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => {
+                                setDeletingFolderId(null)
+                                setRestrictionReason('')
+                                setRestrictingFolderId(folder.id)
+                              }}
+                              className="px-2.5 py-1 bg-amber-50 text-amber-700 hover:bg-amber-100 font-bold text-xs rounded-lg inline-flex items-center gap-1"
+                            >
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                              <span>Restringir</span>
+                            </button>
+                          )}
+
+                          <button
+                            onClick={() => {
+                              setRestrictingFolderId(null)
+                              setDeletionReason('')
+                              setDeletingFolderId(folder.id)
+                            }}
+                            className="px-2.5 py-1 bg-rose-50 text-rose-600 hover:bg-rose-100 font-bold text-xs rounded-lg inline-flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Eliminar Definitivamente</span>
+                          </button>
+                        </div>
+
+                        {restrictingFolderId === folder.id && (
+                          <div className="mt-2 p-2 bg-amber-50 rounded-xl border border-amber-200 flex items-center gap-2 justify-end">
+                            <input
+                              type="text"
+                              placeholder="Motivo de la restricción..."
+                              value={restrictionReason}
+                              onChange={e => setRestrictionReason(e.target.value)}
+                              className="px-2 py-1 bg-white border border-slate-200 rounded text-xs outline-none"
+                            />
+                            <button
+                              onClick={() => handleRestrictFolderSubmit(folder.id)}
+                              disabled={!restrictionReason.trim()}
+                              className="px-2 py-1 bg-amber-600 disabled:bg-slate-300 text-white rounded text-xs font-bold"
+                            >
+                              Restringir y notificar
+                            </button>
+                            <button
+                              onClick={() => setRestrictingFolderId(null)}
+                              className="px-2 py-1 bg-slate-200 text-slate-600 rounded text-xs"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        )}
 
                         {deletingFolderId === folder.id && (
                           <div className="mt-2 p-2 bg-rose-50 rounded-xl border border-rose-200 flex items-center gap-2 justify-end">

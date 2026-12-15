@@ -1,14 +1,17 @@
 import React, { useState } from 'react'
-import { Folder, MoreVertical, Share2, Trash2, Edit2, FolderOpen, Link2 } from 'lucide-react'
+import { Folder, MoreVertical, Share2, Trash2, Edit2, FolderOpen, Link2, ShieldAlert, FolderCog, Clock } from 'lucide-react'
 import { useFiles } from '../../context/FileContext'
 import { formatDate } from '../../utils/helpers'
 
-export const FolderCard = ({ folder, onOpen, onEdit, onShare }) => {
-  const { files, folders, deleteFolder, downloadLinks } = useFiles()
+export const FolderCard = ({ folder, onOpen, onEdit, onManage, onShare, onTraceability }) => {
+  const { files, folders, deleteFolder, downloadLinks, getRestrictedAncestor } = useFiles()
   const [isMenuOpen, setIsMenuOpen] = useState(false)
 
   const filesCount = files.filter(f => f.folderId === folder.id && !f.isDeleted).length
   const subfoldersCount = folders.filter(f => f.parentId === folder.id && !f.isDeleted).length
+  const restrictedAncestor = getRestrictedAncestor(folder.id)
+  const isRestricted = Boolean(folder.isRestricted || restrictedAncestor)
+  const restrictionReason = folder.restrictionReason || restrictedAncestor?.restrictionReason || 'Contenido sujeto a moderación.'
 
   const activeLinksCount = downloadLinks.filter(l => l.targetType === 'folder' && l.targetId === folder.id && !l.isRevoked).length
 
@@ -83,6 +86,21 @@ export const FolderCard = ({ folder, onOpen, onEdit, onShare }) => {
               <button
                 onClick={() => {
                   setIsMenuOpen(false)
+                  if (onTraceability) {
+                    onTraceability()
+                  } else {
+                    onShare()
+                  }
+                }}
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 text-left font-medium"
+              >
+                <Clock className="w-3.5 h-3.5 text-indigo-500" />
+                <span>Trazabilidad</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  setIsMenuOpen(false)
                   onEdit()
                 }}
                 className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 text-left font-medium"
@@ -90,6 +108,19 @@ export const FolderCard = ({ folder, onOpen, onEdit, onShare }) => {
                 <Edit2 className="w-3.5 h-3.5 text-slate-500" />
                 <span>Renombrar carpeta</span>
               </button>
+
+              {onManage && (
+                <button
+                  onClick={() => {
+                    setIsMenuOpen(false)
+                    onManage()
+                  }}
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 text-left font-medium"
+                >
+                  <FolderCog className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>Gestionar archivos</span>
+                </button>
+              )}
 
               <div className="border-t border-slate-100 my-1" />
 
@@ -104,6 +135,18 @@ export const FolderCard = ({ folder, onOpen, onEdit, onShare }) => {
           )}
         </div>
       </div>
+
+      {isRestricted && (
+        <div className="mt-3 space-y-0.5">
+          <div className="inline-flex items-center gap-1 text-[10px] bg-rose-100 text-rose-700 font-bold px-1.5 py-0.5 rounded">
+            <ShieldAlert className="w-3 h-3" />
+            <span>Restringida por moderación</span>
+          </div>
+          <p className="text-[10px] text-rose-600 line-clamp-1" title={restrictionReason}>
+            Motivo: {restrictionReason}
+          </p>
+        </div>
+      )}
 
       <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
         <span>Creada: {formatDate(folder.createdAt)}</span>

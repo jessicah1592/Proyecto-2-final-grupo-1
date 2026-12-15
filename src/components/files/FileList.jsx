@@ -6,7 +6,8 @@ import {
   FileQuestion,
   FileText,
   Search,
-  Sparkles
+  Sparkles,
+  ShieldAlert
 } from 'lucide-react'
 import { useFiles } from '../../context/FileContext'
 import { useAuth } from '../../context/AuthContext'
@@ -18,6 +19,7 @@ export const FileList = ({
   onNewFolder,
   onUpload,
   onEditFolder,
+  onManageFolder,
   onShareTarget,
   onMoveCopy,
   onPreviewFile,
@@ -34,10 +36,12 @@ export const FileList = ({
     fileTypeFilter,
     setFileTypeFilter,
     viewMode,
-    getUserStorageUsed
+    getUserStorageUsed,
+    getRestrictedAncestor
   } = useFiles()
 
   const hasActiveFilter = Boolean(searchQuery.trim() || fileTypeFilter !== 'all')
+  const restrictedCurrentFolder = currentFolderId ? getRestrictedAncestor(currentFolderId) : null
 
   const [isDragOverArea, setIsDragOverArea] = useState(false)
 
@@ -85,6 +89,18 @@ export const FileList = ({
         onUpload={onUpload}
         isUploadDisabled={isOverQuota}
       />
+
+      {restrictedCurrentFolder && (
+        <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-800 flex items-start gap-2.5">
+          <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-bold">Carpeta restringida por moderación: {restrictedCurrentFolder.name}</p>
+            <p className="text-[11px] text-rose-700 mt-0.5">
+              Motivo: {restrictedCurrentFolder.restrictionReason || 'Contenido sujeto a moderación.'}. Las descargas directas y compartición pública de su contenido están bloqueadas.
+            </p>
+          </div>
+        </div>
+      )}
 
       {hasActiveFilter && (
         <div className="flex flex-wrap items-center justify-between gap-2 bg-indigo-50/70 border border-indigo-200/80 rounded-xl px-4 py-2.5 text-xs text-slate-700">
@@ -169,7 +185,9 @@ export const FileList = ({
                     folder={folder}
                     onOpen={() => setCurrentFolderId(folder.id)}
                     onEdit={() => onEditFolder(folder)}
-                    onShare={() => onShareTarget({ type: 'folder', item: folder })}
+                    onManage={() => onManageFolder(folder)}
+                    onShare={() => onShareTarget({ type: 'folder', item: folder, initialTab: 'manage' })}
+                    onTraceability={() => onShareTarget({ type: 'folder', item: folder, initialTab: 'traceability' })}
                   />
                 ))}
               </div>
@@ -192,7 +210,8 @@ export const FileList = ({
                       isListView={false}
                       onPreview={() => onPreviewFile(file)}
                       onDetails={() => onDetailsFile(file)}
-                      onShare={() => onShareTarget({ type: 'file', item: file })}
+                      onShare={() => onShareTarget({ type: 'file', item: file, initialTab: 'manage' })}
+                      onTraceability={() => onShareTarget({ type: 'file', item: file, initialTab: 'traceability' })}
                       onMoveCopy={(mode) => onMoveCopy(file, mode)}
                     />
                   ))}
@@ -206,7 +225,8 @@ export const FileList = ({
                       isListView={true}
                       onPreview={() => onPreviewFile(file)}
                       onDetails={() => onDetailsFile(file)}
-                      onShare={() => onShareTarget({ type: 'file', item: file })}
+                      onShare={() => onShareTarget({ type: 'file', item: file, initialTab: 'manage' })}
+                      onTraceability={() => onShareTarget({ type: 'file', item: file, initialTab: 'traceability' })}
                       onMoveCopy={(mode) => onMoveCopy(file, mode)}
                     />
                   ))}

@@ -5,7 +5,7 @@ import { useFiles } from '../../context/FileContext'
 import { useAuth } from '../../context/AuthContext'
 
 export const FileDetailsModal = ({ file, isOpen, onClose }) => {
-  const { folders, downloadLinks } = useFiles()
+  const { folders, downloadLinks, getFileRestrictionState } = useFiles()
   const { users } = useAuth()
 
   if (!isOpen || !file) return null
@@ -14,10 +14,13 @@ export const FileDetailsModal = ({ file, isOpen, onClose }) => {
   const owner = users.find(u => u.id === file.userId)
   const activeLinks = downloadLinks.filter(l => l.targetType === 'file' && l.targetId === file.id && !l.isRevoked)
 
-  const restrictedMessage = `Descarga bloqueada: archivo restringido por moderación. Motivo: ${file.restrictionReason || 'Contenido sujeto a moderación.'}`
+  const restriction = getFileRestrictionState(file)
+  const isEffectiveRestricted = restriction.isRestricted
+  const effectiveReason = restriction.reason || 'Contenido sujeto a moderación.'
+  const restrictedMessage = `Descarga bloqueada: contenido restringido por moderación. Motivo: ${effectiveReason}`
 
   const handleDownload = () => {
-    if (file.isRestricted) {
+    if (isEffectiveRestricted) {
       alert(restrictedMessage)
       return
     }
@@ -110,14 +113,14 @@ export const FileDetailsModal = ({ file, isOpen, onClose }) => {
               <span className="font-bold text-indigo-600">{activeLinks.length} enlace(s)</span>
             </div>
 
-            {file.isRestricted && (
+            {isEffectiveRestricted && (
               <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 flex items-start gap-2">
                 <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-rose-500" />
                 <div>
                   <p className="font-bold">Restringido por el Administrador</p>
-                  <p className="text-[11px] text-rose-600">Motivo: {file.restrictionReason || 'Contenido sujeto a moderación.'}</p>
+                  <p className="text-[11px] text-rose-600">Motivo: {effectiveReason}</p>
                   <p className="text-[11px] text-rose-600 mt-1">
-                    La descarga directa y el acceso mediante enlaces públicos están bloqueados mientras el archivo siga restringido.
+                    La descarga directa y el acceso mediante enlaces públicos están bloqueados mientras el recurso siga restringido.
                   </p>
                 </div>
               </div>
@@ -127,16 +130,16 @@ export const FileDetailsModal = ({ file, isOpen, onClose }) => {
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
             <button
               onClick={handleDownload}
-              disabled={file.isRestricted}
-              title={file.isRestricted ? restrictedMessage : 'Descargar archivo'}
+              disabled={isEffectiveRestricted}
+              title={isEffectiveRestricted ? restrictedMessage : 'Descargar archivo'}
               className={`px-4 py-2 font-semibold text-xs rounded-xl shadow-sm flex items-center gap-1.5 ${
-                file.isRestricted
+                isEffectiveRestricted
                   ? 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none'
                   : 'bg-indigo-600 hover:bg-indigo-700 text-white'
               }`}
             >
               <Download className="w-3.5 h-3.5" />
-              <span>{file.isRestricted ? 'Descarga bloqueada' : 'Descargar Archivo'}</span>
+              <span>{isEffectiveRestricted ? 'Descarga bloqueada' : 'Descargar Archivo'}</span>
             </button>
             <button
               onClick={onClose}

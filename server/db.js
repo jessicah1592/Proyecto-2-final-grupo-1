@@ -229,6 +229,8 @@ export const initDatabase = async () => {
       color TEXT DEFAULT '#6366f1',
       is_deleted INTEGER NOT NULL DEFAULT 0,
       deleted_at TEXT,
+      is_restricted INTEGER NOT NULL DEFAULT 0,
+      restriction_reason TEXT,
       created_at TEXT NOT NULL
     );
 
@@ -297,6 +299,20 @@ export const initDatabase = async () => {
       key TEXT PRIMARY KEY,
       value TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS traceability_events (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      target_type TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      target_name TEXT NOT NULL,
+      folder_id TEXT,
+      folder_name TEXT,
+      link_id TEXT,
+      details TEXT,
+      created_at TEXT NOT NULL
+    );
   `)
 
   const userCols = queryAll('PRAGMA table_info(users)').map(c => c.name)
@@ -332,6 +348,20 @@ export const initDatabase = async () => {
     migratedLinksSchema = true
   }
   if (migratedLinksSchema) {
+    saveDatabase()
+  }
+
+  const folderCols = queryAll('PRAGMA table_info(folders)').map(c => c.name)
+  let migratedFoldersSchema = false
+  if (!folderCols.includes('is_restricted')) {
+    db.run(`ALTER TABLE folders ADD COLUMN is_restricted INTEGER NOT NULL DEFAULT 0`)
+    migratedFoldersSchema = true
+  }
+  if (!folderCols.includes('restriction_reason')) {
+    db.run(`ALTER TABLE folders ADD COLUMN restriction_reason TEXT`)
+    migratedFoldersSchema = true
+  }
+  if (migratedFoldersSchema) {
     saveDatabase()
   }
 
@@ -381,5 +411,61 @@ export const initDatabase = async () => {
     `UPDATE files SET url = ?, size = ? WHERE url LIKE '%commondatastorage.googleapis.com%ForBiggerBlazes.mp4%'`,
     ['https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4', 1128375]
   )
+
+  const existingEventsCount = queryOne('SELECT COUNT(*) AS count FROM traceability_events')
+  if ((existingEventsCount?.count || 0) === 0) {
+    const folderNameMap = new Map(queryAll('SELECT id, name FROM folders').map(f => [f.id, f.name]))
+    const existingFiles = queryAll('SELECT id, user_id, folder_id, name, size, created_at FROM files')
+    for (const fileRow of existingFiles) {
+      const folderName = fileRow.folder_id ? (folderNameMap.get(fileRow.folder_id) || 'Carpeta') : null
+      db.run(
+        `INSERT INTO traceability_events (id, user_id, action, target_type, target_id, target_name, folder_id, folder_name, link_id, details, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          `evt_seed_${fileRow.id}`,
+          fileRow.user_id,
+          fileRow.folder_id ? 'Archivo guardado en carpeta' : 'Archivo guardado en raíz',
+          'file',
+          fileRow.id,
+          fileRow.name,
+          fileRow.folder_id || null,
+          folderName,
+          null,
+          fileRow.folder_id
+            ? `Guardado en la carpeta "${folderName}" (${fileRow.size} bytes)`
+            : `Guardado en la raíz de la unidad (${fileRow.size} bytes)`,
+          fileRow.created_at
+        ]
+      )
+    }
+    const existingLinks = queryAll('SELECT id, user_id, target_type, target_id, title, password, created_at FROM download_links')
+    const fileMap = new Map(existingFiles.map(f => [f.id, f]))
+    for (const linkRow of existingLinks) {
+      const targetName = linkRow.target_type === 'folder'
+        ? (folderNameMap.get(linkRow.target_id) || linkRow.title)
+        : (fileMap.get(linkRow.target_id)?.name || linkRow.title)
+      const fId = linkRow.target_type === 'folder' ? linkRow.target_id : (fileMap.get(linkRow.target_id)?.folder_id || null)
+      const fName = fId ? (folderNameMap.get(fId) || null) : null
+      db.run(
+        `INSERT INTO traceability_events (id, user_id, action, target_type, target_id, target_name, folder_id, folder_name, link_id, details, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          `evt_link_${linkRow.id}`,
+          linkRow.user_id,
+          'Enlace generado',
+          linkRow.target_type,
+          linkRow.target_id,
+          targetName,
+          fId,
+          fName,
+          linkRow.id,
+          `${linkRow.title} (${linkRow.password ? 'Con contraseña' : 'Sin contraseña'})`,
+          linkRow.created_at
+        ]
+      )
+    }
+    saveDatabase()
+  }
+
   return db
 }

@@ -12,7 +12,8 @@ import {
   ChevronDown,
   Plus,
   Zap,
-  FolderTree
+  FolderTree,
+  FileSpreadsheet
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { useFiles } from '../../context/FileContext'
@@ -177,6 +178,18 @@ export const Sidebar = ({ activeView, setActiveView, onOpenUpgrade }) => {
           >
             <BarChart2 className="w-4 h-4" />
             <span>Estadísticas</span>
+          </button>
+
+          <button
+            onClick={() => setActiveView('reports')}
+            className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors ${
+              activeView === 'reports'
+                ? 'bg-indigo-50 text-indigo-700 font-semibold border border-indigo-200/70'
+                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+            }`}
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>Reportes</span>
           </button>
 
           <button
