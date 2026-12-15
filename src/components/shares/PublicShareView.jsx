@@ -210,13 +210,14 @@ export const PublicShareView = ({
   }
 
   const folderFiles = isFolder ? (shareData?.folderFiles || []) : []
-  const downloadableFolderFiles = folderFiles.filter(f => !f.isRestricted)
+  const isFolderRestricted = Boolean(isFolder && folder?.isRestricted)
+  const downloadableFolderFiles = isFolderRestricted ? [] : folderFiles.filter(f => !f.isRestricted)
   const restrictedFolderFiles = folderFiles.filter(f => f.isRestricted)
   const ownerName = shareData?.ownerName || 'Usuario'
   const restrictedReasonOf = (target) => target?.restrictionReason || 'Contenido sujeto a moderación.'
 
   const handleDownloadSingle = (targetFile) => {
-    if (targetFile?.isRestricted) return
+    if (isFolderRestricted || targetFile?.isRestricted) return
     onRecordDownload(link.id, targetFile.id, activePassword)
       .then(result => {
         if (result?.downloadsCount !== undefined) {
@@ -294,7 +295,18 @@ export const PublicShareView = ({
               </button>
             )}
 
-            {isFolder && downloadableFolderFiles.length > 0 && (
+            {isFolder && isFolderRestricted && (
+              <button
+                disabled
+                title={`Descarga bloqueada: ${restrictedReasonOf(folder)}`}
+                className="px-6 py-3 bg-slate-200 text-slate-400 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 shrink-0 cursor-not-allowed"
+              >
+                <ShieldAlert className="w-5 h-5" />
+                <span>Carpeta bloqueada</span>
+              </button>
+            )}
+
+            {isFolder && !isFolderRestricted && downloadableFolderFiles.length > 0 && (
               <button
                 onClick={handleDownloadAllFolder}
                 className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl font-bold text-sm shadow-md shadow-indigo-200 flex items-center justify-center gap-2 shrink-0 transition-transform hover:scale-105"
@@ -340,6 +352,12 @@ export const PublicShareView = ({
                     </div>
                   )}
 
+                  {file.type === 'pdf' && file.url && (
+                    <div className="rounded-xl overflow-hidden bg-white border border-slate-200 mb-4 h-96">
+                      <iframe src={`${file.url}#toolbar=1`} title={file.name} className="w-full h-full border-0" />
+                    </div>
+                  )}
+
                   {(file.type === 'document-text' || file.content) && (
                     <pre className="p-4 bg-slate-900 text-slate-100 rounded-xl font-mono text-xs max-h-80 overflow-auto">
                       <code>{file.content}</code>
@@ -373,11 +391,24 @@ export const PublicShareView = ({
 
             {isFolder && (
               <div className="space-y-3">
+                {isFolderRestricted && (
+                  <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-rose-700 flex items-start gap-3">
+                    <ShieldAlert className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <p className="font-bold text-sm text-rose-800">Carpeta restringida por moderación</p>
+                      <p className="text-xs leading-relaxed">
+                        Esta carpeta fue restringida por un administrador, por lo que sus descargas mediante enlaces públicos están bloqueadas.
+                      </p>
+                      <p className="text-xs font-semibold">Motivo: {restrictedReasonOf(folder)}</p>
+                    </div>
+                  </div>
+                )}
+
                 <h3 className="font-bold text-slate-800 text-sm">
                   Archivos en esta carpeta ({folderFiles.length})
                 </h3>
 
-                {restrictedFolderFiles.length > 0 && (
+                {!isFolderRestricted && restrictedFolderFiles.length > 0 && (
                   <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-[11px] text-rose-700 flex items-start gap-2">
                     <ShieldAlert className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
                     <span>
@@ -392,7 +423,9 @@ export const PublicShareView = ({
                   </p>
                 ) : (
                   <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden bg-slate-50/50">
-                    {folderFiles.map(f => (
+                    {folderFiles.map(f => {
+                      const blocked = isFolderRestricted || f.isRestricted
+                      return (
                       <div key={f.id} className="p-3.5 flex items-center justify-between hover:bg-white transition-colors">
                         <div className="flex items-center gap-3 truncate">
                           <FileText className="w-5 h-5 text-indigo-500 shrink-0" />
@@ -402,10 +435,15 @@ export const PublicShareView = ({
                           </div>
                         </div>
 
-                        {f.isRestricted ? (
-                          <div className="px-3 py-1.5 bg-rose-50 text-rose-700 text-[11px] font-bold rounded-xl flex items-center gap-1.5 shrink-0 ml-3 max-w-[45%]" title={`Motivo: ${restrictedReasonOf(f)}`}>
+                        {blocked ? (
+                          <div
+                            className="px-3 py-1.5 bg-rose-50 text-rose-700 text-[11px] font-bold rounded-xl flex items-center gap-1.5 shrink-0 ml-3 max-w-[45%]"
+                            title={`Motivo: ${isFolderRestricted ? restrictedReasonOf(folder) : restrictedReasonOf(f)}`}
+                          >
                             <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate">Restringido: {restrictedReasonOf(f)}</span>
+                            <span className="truncate">
+                              Restringido: {isFolderRestricted ? restrictedReasonOf(folder) : restrictedReasonOf(f)}
+                            </span>
                           </div>
                         ) : (
                           <button
@@ -417,7 +455,8 @@ export const PublicShareView = ({
                           </button>
                         )}
                       </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 )}
               </div>

@@ -12,8 +12,10 @@ import {
   ShieldAlert
 } from 'lucide-react'
 import { formatBytes, formatDate, downloadBlob, stopMediaElement } from '../../utils/helpers'
+import { useFiles } from '../../context/FileContext'
 
 export const FilePreviewModal = ({ file, isOpen, onClose, onShare }) => {
+  const { getFileRestrictionState } = useFiles()
   const [zoom, setZoom] = useState(1)
   const [rotation, setRotation] = useState(0)
   const [mediaError, setMediaError] = useState(false)
@@ -49,22 +51,26 @@ export const FilePreviewModal = ({ file, isOpen, onClose, onShare }) => {
 
   if (!isOpen || !file) return null
 
+  const restriction = getFileRestrictionState(file)
+  const isEffectiveRestricted = restriction.isRestricted
+  const effectiveReason = restriction.reason || 'Contenido sujeto a moderación.'
+
   const handleDownload = () => {
-    if (file.isRestricted) {
-      alert(`Descarga bloqueada: archivo restringido por moderación. Motivo: ${file.restrictionReason || 'Contenido sujeto a moderación.'}`)
+    if (isEffectiveRestricted) {
+      alert(`Descarga bloqueada: contenido restringido por moderación. Motivo: ${effectiveReason}`)
       return
     }
     downloadBlob(file.url || file.content, file.name, file.mimeType)
   }
 
   const renderPreviewContent = () => {
-    if (file.isRestricted) {
+    if (isEffectiveRestricted) {
       return (
         <div className="p-12 text-center text-slate-400">
           <ShieldAlert className="w-16 h-16 text-rose-500 mx-auto mb-3" />
           <h3 className="text-lg font-bold text-slate-800">Archivo Restringido</h3>
           <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
-            {file.restrictionReason || 'Este archivo ha sido restringido por el administrador y no está disponible para visualización pública.'}
+            {effectiveReason}
           </p>
         </div>
       )
@@ -252,10 +258,10 @@ export const FilePreviewModal = ({ file, isOpen, onClose, onShare }) => {
 
             <button
               onClick={handleDownload}
-              disabled={file.isRestricted}
-              title={file.isRestricted ? 'Descarga bloqueada por moderación' : 'Descargar archivo'}
+              disabled={isEffectiveRestricted}
+              title={isEffectiveRestricted ? 'Descarga bloqueada por moderación' : 'Descargar archivo'}
               className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl shadow-sm transition-colors ${
-                file.isRestricted
+                isEffectiveRestricted
                   ? 'bg-slate-200 text-slate-400 cursor-not-allowed shadow-none'
                   : 'bg-indigo-600 hover:bg-indigo-700 text-white'
               }`}

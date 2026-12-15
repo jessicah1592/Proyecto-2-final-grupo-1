@@ -16,16 +16,21 @@ import {
   FolderInput,
   Info,
   ShieldAlert,
-  Link2
+  Link2,
+  Clock
 } from 'lucide-react'
 import { useFiles } from '../../context/FileContext'
 import { useAuth } from '../../context/AuthContext'
 import { formatBytes, formatDate, downloadBlob } from '../../utils/helpers'
 
-export const FileCard = ({ file, isListView, onPreview, onDetails, onShare, onMoveCopy }) => {
+export const FileCard = ({ file, isListView, onPreview, onDetails, onShare, onTraceability, onMoveCopy }) => {
   const { currentUser } = useAuth()
-  const { deleteFile, downloadLinks, getUserStorageUsed } = useFiles()
+  const { deleteFile, downloadLinks, getUserStorageUsed, getFileRestrictionState } = useFiles()
   const [isMenuOpen, setIsMenuOpen] = useState(false)
+
+  const restriction = getFileRestrictionState(file)
+  const isEffectiveRestricted = restriction.isRestricted
+  const effectiveReason = restriction.reason || 'Contenido sujeto a moderación.'
 
   const activeLinks = downloadLinks.filter(l => l.targetType === 'file' && l.targetId === file.id && !l.isRevoked)
   const copyBlocked = currentUser &&
@@ -51,13 +56,13 @@ export const FileCard = ({ file, isListView, onPreview, onDetails, onShare, onMo
     }
   }
 
-  const restrictedMessage = file.isRestricted
-    ? `Descarga bloqueada: archivo restringido por moderación. Motivo: ${file.restrictionReason || 'Contenido sujeto a moderación.'}`
+  const restrictedMessage = isEffectiveRestricted
+    ? `Descarga bloqueada: contenido restringido por moderación. Motivo: ${effectiveReason}`
     : ''
 
   const handleDownload = (e) => {
     e.stopPropagation()
-    if (file.isRestricted) {
+    if (isEffectiveRestricted) {
       alert(restrictedMessage)
       return
     }
@@ -87,7 +92,7 @@ export const FileCard = ({ file, isListView, onPreview, onDetails, onShare, onMo
               <h4 className="font-semibold text-slate-800 text-xs sm:text-sm truncate group-hover:text-indigo-600">
                 {file.name}
               </h4>
-              {file.isRestricted && (
+              {isEffectiveRestricted && (
                 <span className="text-[10px] bg-rose-100 text-rose-700 font-bold px-1.5 py-0.5 rounded flex items-center gap-1 shrink-0">
                   <ShieldAlert className="w-3 h-3" />
                   Restringido
@@ -97,9 +102,9 @@ export const FileCard = ({ file, isListView, onPreview, onDetails, onShare, onMo
             <p className="text-[11px] text-slate-400">
               {formatBytes(file.size)} • {formatDate(file.createdAt)}
             </p>
-            {file.isRestricted && (
-              <p className="text-[10px] text-rose-600 truncate" title={file.restrictionReason || ''}>
-                Motivo: {file.restrictionReason || 'Contenido sujeto a moderación.'}
+            {isEffectiveRestricted && (
+              <p className="text-[10px] text-rose-600 truncate" title={effectiveReason}>
+                Motivo: {effectiveReason}
               </p>
             )}
           </div>
@@ -115,10 +120,10 @@ export const FileCard = ({ file, isListView, onPreview, onDetails, onShare, onMo
 
           <button
             onClick={handleDownload}
-            disabled={file.isRestricted}
-            title={file.isRestricted ? restrictedMessage : 'Descargar archivo'}
+            disabled={isEffectiveRestricted}
+            title={isEffectiveRestricted ? restrictedMessage : 'Descargar archivo'}
             className={`p-1.5 rounded-lg ${
-              file.isRestricted
+              isEffectiveRestricted
                 ? 'text-slate-300 cursor-not-allowed'
                 : 'text-slate-400 hover:text-indigo-600 hover:bg-slate-100'
             }`}
@@ -170,6 +175,21 @@ export const FileCard = ({ file, isListView, onPreview, onDetails, onShare, onMo
                 >
                   <Info className="w-3.5 h-3.5 text-slate-400" />
                   <span>Ver Detalles</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    setIsMenuOpen(false)
+                    if (onTraceability) {
+                      onTraceability()
+                    } else {
+                      onShare()
+                    }
+                  }}
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 text-left font-medium"
+                >
+                  <Clock className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>Trazabilidad</span>
                 </button>
 
                 <button
@@ -255,16 +275,16 @@ export const FileCard = ({ file, isListView, onPreview, onDetails, onShare, onMo
                     setIsMenuOpen(false)
                     handleDownload(e)
                   }}
-                  disabled={file.isRestricted}
-                  title={file.isRestricted ? restrictedMessage : 'Descargar'}
+                  disabled={isEffectiveRestricted}
+                  title={isEffectiveRestricted ? restrictedMessage : 'Descargar'}
                   className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs text-left font-medium ${
-                    file.isRestricted
+                    isEffectiveRestricted
                       ? 'text-slate-300 cursor-not-allowed'
                       : 'text-slate-700 hover:bg-slate-50'
                   }`}
                 >
-                  <Download className={`w-3.5 h-3.5 ${file.isRestricted ? 'text-slate-300' : 'text-indigo-500'}`} />
-                  <span>{file.isRestricted ? 'Descarga bloqueada' : 'Descargar'}</span>
+                  <Download className={`w-3.5 h-3.5 ${isEffectiveRestricted ? 'text-slate-300' : 'text-indigo-500'}`} />
+                  <span>{isEffectiveRestricted ? 'Descarga bloqueada' : 'Descargar'}</span>
                 </button>
 
                 <button
@@ -276,6 +296,21 @@ export const FileCard = ({ file, isListView, onPreview, onDetails, onShare, onMo
                 >
                   <Share2 className="w-3.5 h-3.5 text-indigo-500" />
                   <span>Enlaces ({activeLinks.length})</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    setIsMenuOpen(false)
+                    if (onTraceability) {
+                      onTraceability()
+                    } else {
+                      onShare()
+                    }
+                  }}
+                  className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 text-left font-medium"
+                >
+                  <Clock className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>Trazabilidad</span>
                 </button>
 
                 <button
@@ -339,14 +374,14 @@ export const FileCard = ({ file, isListView, onPreview, onDetails, onShare, onMo
           {file.name}
         </h4>
 
-        {file.isRestricted && (
+        {isEffectiveRestricted && (
           <div className="mt-1 space-y-0.5">
             <div className="inline-flex items-center gap-1 text-[10px] bg-rose-100 text-rose-700 font-bold px-1.5 py-0.5 rounded">
               <ShieldAlert className="w-3 h-3" />
               <span>Restringido por moderación</span>
             </div>
-            <p className="text-[10px] text-rose-600 line-clamp-2" title={file.restrictionReason || ''}>
-              Motivo: {file.restrictionReason || 'Contenido sujeto a moderación.'}
+            <p className="text-[10px] text-rose-600 line-clamp-2" title={effectiveReason}>
+              Motivo: {effectiveReason}
             </p>
           </div>
         )}

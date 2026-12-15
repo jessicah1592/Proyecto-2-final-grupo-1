@@ -365,6 +365,8 @@ const mapFolder = (f) => ({
   color: f.color,
   isDeleted: Boolean(f.is_deleted),
   deletedAt: f.deleted_at,
+  isRestricted: Boolean(f.is_restricted),
+  restrictionReason: f.restriction_reason || null,
   createdAt: f.created_at
 })
 
@@ -982,8 +984,8 @@ app.post('/api/folders', requireAuth, (req, res) => {
     })
   }
   runStatement(
-    `INSERT INTO folders (id, user_id, name, parent_id, color, is_deleted, deleted_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO folders (id, user_id, name, parent_id, color, is_deleted, deleted_at, is_restricted, restriction_reason, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       f.id,
       ownerId,
@@ -992,23 +994,50 @@ app.post('/api/folders', requireAuth, (req, res) => {
       f.color || '#6366f1',
       f.isDeleted ? 1 : 0,
       f.deletedAt || null,
+      0,
+      null,
       f.createdAt
     ]
   )
-  res.json({ ...f, userId: ownerId, name: cleanName })
+  res.json({ ...f, userId: ownerId, name: cleanName, isRestricted: false, restrictionReason: null })
 })
 
-app.patch('/api/folders/:id', requireAuth, (req, res) => {
+app.patch('/api/folders/:id', requireAuth, async (req, res) => {
   const { id } = req.params
   const existing = queryOne('SELECT * FROM folders WHERE id = ?', [id])
   if (!existing) return res.status(404).json({ error: 'Carpeta no encontrada' })
-  if (req.authUser.role !== 'admin' && existing.user_id !== req.authUser.id) {
+  const isAdmin = req.authUser.role === 'admin'
+  if (!isAdmin && existing.user_id !== req.authUser.id) {
     return res.status(403).json({ error: 'No tienes permiso para modificar esta carpeta.' })
   }
 
-  const mapped = { ...mapFolder(existing), ...req.body, userId: existing.user_id }
+  const { actorId, ...changes } = req.body || {}
+  const wasRestricted = Boolean(existing.is_restricted)
+  const nextRestricted = changes.isRestricted === undefined ? wasRestricted : Boolean(changes.isRestricted)
+  let nextReason = changes.restrictionReason === undefined
+    ? existing.restriction_reason || null
+    : (String(changes.restrictionReason || '').trim() || null)
+  if (nextRestricted && !nextReason) nextReason = 'Restringida por moderación del administrador.'
+  if (!nextRestricted) nextReason = null
+
+  const restrictionChanged =
+    nextRestricted !== wasRestricted ||
+    (nextRestricted && nextReason !== (existing.restriction_reason || null))
+
+  const actor = restrictionChanged && isAdmin ? req.authUser : null
+  if (restrictionChanged && !actor) {
+    return res.status(403).json({ error: 'Solo un administrador puede restringir o habilitar carpetas.' })
+  }
+
+  const mapped = {
+    ...mapFolder(existing),
+    ...changes,
+    userId: existing.user_id,
+    isRestricted: nextRestricted,
+    restrictionReason: nextReason
+  }
   mapped.name = String(mapped.name || '').trim()
-  if (!mapped.isDeleted && req.body.name !== undefined) {
+  if (!mapped.isDeleted && changes.name !== undefined) {
     if (!mapped.name) {
       return res.status(400).json({ error: 'El nombre de la carpeta es obligatorio.' })
     }
@@ -1025,17 +1054,35 @@ app.patch('/api/folders/:id', requireAuth, (req, res) => {
     }
   }
   runStatement(
-    `UPDATE folders SET name = ?, parent_id = ?, color = ?, is_deleted = ?, deleted_at = ? WHERE id = ?`,
+    `UPDATE folders SET name = ?, parent_id = ?, color = ?, is_deleted = ?, deleted_at = ?, is_restricted = ?, restriction_reason = ? WHERE id = ?`,
     [
       mapped.name,
       mapped.parentId || null,
       mapped.color || '#6366f1',
       mapped.isDeleted ? 1 : 0,
       mapped.deletedAt || null,
+      mapped.isRestricted ? 1 : 0,
+      mapped.restrictionReason || null,
       id
     ]
   )
-  res.json(mapped)
+
+  let notification = null
+  let notificationSkipped = null
+  if (restrictionChanged && nextRestricted) {
+    const result = await notifyOwnerOfModeration({
+      ownerId: existing.user_id,
+      actor,
+      resourceType: 'folder',
+      resourceName: existing.name,
+      action: 'Restringido',
+      reason: nextReason
+    })
+    notification = result.record
+    notificationSkipped = result.skipped
+  }
+
+  res.json({ ...mapped, notification, notificationSkipped })
 })
 
 const isTruthyFlag = (value) => ['1', 'true', 'yes'].includes(String(value || '').toLowerCase())
@@ -1080,6 +1127,72 @@ const notifyOwnerOfModeration = async ({ ownerId, actor, resourceType, resourceN
     actionUrl: null
   })
   return { record, skipped: null }
+}
+
+const findRestrictedFolderInAncestors = (folderId) => {
+  let cursor = folderId || null
+  const visited = new Set()
+  while (cursor && !visited.has(cursor)) {
+    visited.add(cursor)
+    const folder = queryOne('SELECT id, name, parent_id, is_restricted, restriction_reason FROM folders WHERE id = ?', [cursor])
+    if (!folder) break
+    if (folder.is_restricted) return folder
+    cursor = folder.parent_id || null
+  }
+  return null
+}
+
+const resolveFolderNameById = (folderId) => {
+  if (!folderId) return null
+  const row = queryOne('SELECT name FROM folders WHERE id = ?', [folderId])
+  return row?.name || null
+}
+
+const logTraceabilityEvent = ({
+  userId,
+  action,
+  targetType,
+  targetId,
+  targetName,
+  folderId = null,
+  folderName = null,
+  linkId = null,
+  details = null,
+  createdAt = null
+}) => {
+  const id = `evt_${crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`}`
+  const resolvedFolderName = folderName ?? (folderId ? resolveFolderNameById(folderId) : null)
+  const timestamp = createdAt || new Date().toISOString()
+  runStatement(
+    `INSERT INTO traceability_events (id, user_id, action, target_type, target_id, target_name, folder_id, folder_name, link_id, details, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      userId,
+      action,
+      targetType,
+      targetId,
+      targetName,
+      folderId || null,
+      resolvedFolderName || null,
+      linkId || null,
+      details || null,
+      timestamp
+    ]
+  )
+  return {
+    id,
+    userId,
+    action,
+    targetType,
+    targetId,
+    targetName,
+    folderId: folderId || null,
+    folderName: resolvedFolderName || null,
+    linkId: linkId || null,
+    details: details || null,
+    createdAt: timestamp
+  }
 }
 
 const collectFolderTreeIds = (rootId) => {
@@ -1159,15 +1272,20 @@ app.get('/api/files-state', requireAuth, (req, res) => {
     ? queryAll('SELECT id, is_restricted, restriction_reason FROM files')
     : queryAll('SELECT id, is_restricted, restriction_reason FROM files WHERE user_id = ?', [req.authUser.id])
   const folderRows = isAdmin
-    ? queryAll('SELECT id FROM folders')
-    : queryAll('SELECT id FROM folders WHERE user_id = ?', [req.authUser.id])
+    ? queryAll('SELECT id, is_restricted, restriction_reason FROM folders')
+    : queryAll('SELECT id, is_restricted, restriction_reason FROM folders WHERE user_id = ?', [req.authUser.id])
   const files = fileRows.map(f => ({
     id: f.id,
     isRestricted: Boolean(f.is_restricted),
     restrictionReason: f.restriction_reason || null
   }))
+  const folders = folderRows.map(f => ({
+    id: f.id,
+    isRestricted: Boolean(f.is_restricted),
+    restrictionReason: f.restriction_reason || null
+  }))
   const folderIds = folderRows.map(f => f.id)
-  res.json({ files, folderIds })
+  res.json({ files, folders, folderIds })
 })
 
 app.get('/api/files', requireAuth, (req, res) => {
@@ -1305,6 +1423,20 @@ app.post('/api/files', requireAuth, (req, res) => {
       f.createdAt
     ]
   )
+  const targetFolderName = resolveFolderNameById(f.folderId)
+  logTraceabilityEvent({
+    userId: ownerId,
+    action: f.folderId ? 'Archivo guardado en carpeta' : 'Archivo guardado en raíz',
+    targetType: 'file',
+    targetId: f.id,
+    targetName: f.name,
+    folderId: f.folderId || null,
+    folderName: targetFolderName,
+    details: f.folderId
+      ? `Guardado en la carpeta "${targetFolderName || 'Carpeta'}" (${size} bytes)`
+      : `Guardado en la raíz de la unidad (${size} bytes)`,
+    createdAt: f.createdAt
+  })
   res.json({ ...f, userId: ownerId, size, isDeleted: false, deletedAt: null, isRestricted: false, restrictionReason: null })
 })
 
@@ -1337,18 +1469,25 @@ app.patch('/api/files/:id', requireAuth, async (req, res) => {
     return res.status(403).json({ error: 'Solo un administrador puede restringir o habilitar archivos.' })
   }
 
-  // Un archivo restringido no puede registrar nuevas descargas (directas ni por enlace público)
   if (
-    wasRestricted &&
-    nextRestricted &&
     changes.downloadsCount !== undefined &&
     Number(changes.downloadsCount) > Number(existing.downloads_count || 0)
   ) {
-    return res.status(403).json({
-      error: `Descarga bloqueada: archivo restringido por moderación. Motivo: ${existing.restriction_reason || 'Contenido sujeto a moderación.'}`,
-      isRestricted: true,
-      restrictionReason: existing.restriction_reason || null
-    })
+    if (wasRestricted && nextRestricted) {
+      return res.status(403).json({
+        error: `Descarga bloqueada: archivo restringido por moderación. Motivo: ${existing.restriction_reason || 'Contenido sujeto a moderación.'}`,
+        isRestricted: true,
+        restrictionReason: existing.restriction_reason || null
+      })
+    }
+    const restrictedParent = findRestrictedFolderInAncestors(existing.folder_id)
+    if (restrictedParent) {
+      return res.status(403).json({
+        error: `Descarga bloqueada: la carpeta "${restrictedParent.name}" está restringida por moderación. Motivo: ${restrictedParent.restriction_reason || 'Contenido sujeto a moderación.'}`,
+        isRestricted: true,
+        restrictionReason: restrictedParent.restriction_reason || null
+      })
+    }
   }
 
   const mapped = {
@@ -1370,6 +1509,33 @@ app.patch('/api/files/:id', requireAuth, async (req, res) => {
       id
     ]
   )
+
+  if ((existing.folder_id || null) !== (mapped.folderId || null)) {
+    const fromName = resolveFolderNameById(existing.folder_id) || 'Raíz'
+    const toName = resolveFolderNameById(mapped.folderId) || 'Raíz'
+    logTraceabilityEvent({
+      userId: existing.user_id,
+      action: mapped.folderId ? 'Archivo guardado en carpeta' : 'Archivo movido a raíz',
+      targetType: 'file',
+      targetId: existing.id,
+      targetName: mapped.name,
+      folderId: mapped.folderId || existing.folder_id || null,
+      folderName: mapped.folderId ? toName : fromName,
+      details: `Movido de "${fromName}" a "${toName}"`
+    })
+  }
+
+  if (Boolean(existing.is_deleted) !== Boolean(mapped.isDeleted)) {
+    logTraceabilityEvent({
+      userId: existing.user_id,
+      action: mapped.isDeleted ? 'Archivo enviado a papelera' : 'Archivo restaurado',
+      targetType: 'file',
+      targetId: existing.id,
+      targetName: mapped.name,
+      folderId: mapped.folderId || null,
+      details: mapped.isDeleted ? 'Movido a la papelera de reciclaje' : 'Restaurado desde la papelera'
+    })
+  }
 
   let notification = null
   let notificationSkipped = null
@@ -1472,6 +1638,12 @@ const buildPublicSharePayload = (token, suppliedPassword = '', rejectWrongPasswo
     if (!folderRow) {
       return { status: 404, body: { error: 'La carpeta compartida ya no está disponible.' } }
     }
+    const restrictedAncestor = findRestrictedFolderInAncestors(folderRow.id)
+    const mappedFolder = mapFolder(folderRow)
+    if (restrictedAncestor) {
+      mappedFolder.isRestricted = true
+      mappedFolder.restrictionReason = restrictedAncestor.restriction_reason || mappedFolder.restrictionReason || 'Carpeta restringida por moderación.'
+    }
     const folderFiles = queryAll(
       'SELECT * FROM files WHERE folder_id = ? AND is_deleted = 0 ORDER BY created_at DESC',
       [link.target_id]
@@ -1482,7 +1654,7 @@ const buildPublicSharePayload = (token, suppliedPassword = '', rejectWrongPasswo
         locked: false,
         link: safeLink,
         ownerName: owner?.name || 'Usuario',
-        folder: mapFolder(folderRow),
+        folder: mappedFolder,
         folderFiles,
         file: null
       }
@@ -1493,13 +1665,19 @@ const buildPublicSharePayload = (token, suppliedPassword = '', rejectWrongPasswo
   if (!fileRow) {
     return { status: 404, body: { error: 'El archivo compartido ya no está disponible.' } }
   }
+  const mappedFile = mapFile(fileRow)
+  const restrictedParent = findRestrictedFolderInAncestors(fileRow.folder_id)
+  if (!mappedFile.isRestricted && restrictedParent) {
+    mappedFile.isRestricted = true
+    mappedFile.restrictionReason = restrictedParent.restriction_reason || 'La carpeta contenedora está restringida por moderación.'
+  }
   return {
     status: 200,
     body: {
       locked: false,
       link: safeLink,
       ownerName: owner?.name || 'Usuario',
-      file: mapFile(fileRow),
+      file: mappedFile,
       folder: null,
       folderFiles: []
     }
@@ -1526,12 +1704,96 @@ app.get('/api/download-links', requireAuth, (req, res) => {
 app.get('/api/reports/traceability', requireAuth, (req, res) => {
   const targetType = String(req.query.targetType || '').trim()
   const targetId = String(req.query.targetId || '').trim()
+  const includeChildren = isTruthyFlag(req.query.includeChildren)
+  const isAdmin = req.authUser.role === 'admin'
+  const requestedUserId = String(req.query.userId || '').trim()
+  const userId = isAdmin ? requestedUserId : req.authUser.id
+
+  const fileRows = queryAll('SELECT id, name, folder_id FROM files')
+  const folderRows = queryAll('SELECT id, name FROM folders')
+  const folderNames = new Map(folderRows.map(f => [f.id, f.name]))
+  const fileInfo = new Map(fileRows.map(f => [f.id, f]))
+
+  let rows = []
+  if (targetType === 'folder' && targetId && includeChildren) {
+    const folderTreeIds = collectFolderTreeIds(targetId)
+    const childFileIds = fileRows
+      .filter(f => f.folder_id && folderTreeIds.includes(f.folder_id))
+      .map(f => f.id)
+    const userClause = userId ? 'AND user_id = ?' : ''
+    const allRows = queryAll(
+      `SELECT * FROM download_links WHERE 1=1 ${userClause} ORDER BY created_at DESC`,
+      userId ? [userId] : []
+    )
+    rows = allRows.filter(r =>
+      (r.target_type === 'folder' && folderTreeIds.includes(r.target_id)) ||
+      (r.target_type === 'file' && childFileIds.includes(r.target_id))
+    )
+  } else {
+    const clauses = []
+    const params = []
+    if (targetType) {
+      clauses.push('target_type = ?')
+      params.push(targetType)
+    }
+    if (targetId) {
+      clauses.push('target_id = ?')
+      params.push(targetId)
+    }
+    if (userId) {
+      clauses.push('user_id = ?')
+      params.push(userId)
+    }
+    const whereClause = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''
+    rows = queryAll(
+      `SELECT * FROM download_links ${whereClause} ORDER BY created_at DESC`,
+      params
+    )
+  }
+
+  const now = new Date()
+  res.json(
+    rows.map(row => {
+      const link = mapLink(row)
+      const isExpired = Boolean(link.expiresAt && new Date(link.expiresAt) < now)
+      const fileRecord = link.targetType === 'file' ? fileInfo.get(link.targetId) : null
+      const targetName = link.targetType === 'folder'
+        ? folderNames.get(link.targetId) || link.title
+        : fileRecord?.name || link.title
+      const folderId = link.targetType === 'folder' ? link.targetId : (fileRecord?.folder_id || null)
+      const folderName = folderId ? (folderNames.get(folderId) || null) : null
+      return {
+        ...link,
+        targetName,
+        folderId,
+        folderName,
+        requiresPassword: Boolean(link.password),
+        status: link.isRevoked ? 'Revocado' : isExpired ? 'Expirado' : 'Activo'
+      }
+    })
+  )
+})
+
+app.get('/api/reports/activity', requireAuth, (req, res) => {
+  const folderId = String(req.query.folderId || '').trim()
+  const targetType = String(req.query.targetType || '').trim()
+  const targetId = String(req.query.targetId || '').trim()
   const isAdmin = req.authUser.role === 'admin'
   const requestedUserId = String(req.query.userId || '').trim()
   const userId = isAdmin ? requestedUserId : req.authUser.id
 
   const clauses = []
   const params = []
+  if (userId) {
+    clauses.push('user_id = ?')
+    params.push(userId)
+  }
+  if (folderId) {
+    const folderIds = collectFolderTreeIds(folderId)
+    const placeholders = folderIds.map(() => '?').join(',')
+    clauses.push(`(folder_id IN (${placeholders}) OR (target_type = 'folder' AND target_id IN (${placeholders})))`)
+    params.push(...folderIds, ...folderIds)
+  }
   if (targetType) {
     clauses.push('target_type = ?')
     params.push(targetType)
@@ -1540,27 +1802,26 @@ app.get('/api/reports/traceability', requireAuth, (req, res) => {
     clauses.push('target_id = ?')
     params.push(targetId)
   }
-  if (userId) {
-    clauses.push('user_id = ?')
-    params.push(userId)
-  }
+
   const whereClause = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : ''
-  const rows = queryAll(
-    `SELECT * FROM download_links ${whereClause} ORDER BY created_at DESC`,
+  const eventRows = queryAll(
+    `SELECT * FROM traceability_events ${whereClause} ORDER BY created_at DESC LIMIT 200`,
     params
-  )
-  const now = new Date()
-  res.json(
-    rows.map(row => {
-      const link = mapLink(row)
-      const isExpired = Boolean(link.expiresAt && new Date(link.expiresAt) < now)
-      return {
-        ...link,
-        requiresPassword: Boolean(link.password),
-        status: link.isRevoked ? 'Revocado' : isExpired ? 'Expirado' : 'Activo'
-      }
-    })
-  )
+  ).map(e => ({
+    id: e.id,
+    userId: e.user_id,
+    action: e.action,
+    targetType: e.target_type,
+    targetId: e.target_id,
+    targetName: e.target_name,
+    folderId: e.folder_id || null,
+    folderName: e.folder_name || null,
+    linkId: e.link_id || null,
+    details: e.details || null,
+    createdAt: e.created_at
+  }))
+
+  res.json(eventRows)
 })
 
 app.post('/api/download-links', requireAuth, (req, res) => {
@@ -1570,7 +1831,9 @@ app.post('/api/download-links', requireAuth, (req, res) => {
   if (!targetTable) {
     return res.status(400).json({ error: 'Tipo de recurso inválido.' })
   }
-  const targetRow = queryOne(`SELECT id, user_id FROM ${targetTable} WHERE id = ?`, [l.targetId])
+  const targetRow = l.targetType === 'folder'
+    ? queryOne('SELECT id, user_id, name FROM folders WHERE id = ?', [l.targetId])
+    : queryOne('SELECT id, user_id, name, folder_id FROM files WHERE id = ?', [l.targetId])
   if (!targetRow) {
     return res.status(404).json({ error: 'El recurso compartido no existe.' })
   }
@@ -1597,6 +1860,17 @@ app.post('/api/download-links', requireAuth, (req, res) => {
       l.createdAt
     ]
   )
+  logTraceabilityEvent({
+    userId: ownerId,
+    action: 'Enlace generado',
+    targetType: l.targetType,
+    targetId: l.targetId,
+    targetName: targetRow.name || l.title,
+    folderId: l.targetType === 'folder' ? l.targetId : (targetRow.folder_id || null),
+    linkId: l.id,
+    details: `${l.title || 'Enlace'} (${l.password ? 'Con contraseña' : 'Sin contraseña'})`,
+    createdAt: l.createdAt
+  })
   res.json({ ...l, userId: ownerId, downloadsCount: 0, isRevoked: false, revokedAt: null })
 })
 
@@ -1611,14 +1885,30 @@ app.patch('/api/download-links/:id', requireAuth, (req, res) => {
     return res.status(410).json({ error: 'Este enlace ha sido revocado.', isRevoked: true })
   }
 
-  // Un enlace público a un archivo restringido no puede registrar descargas
   if (existing.target_type === 'file') {
-    const target = queryOne('SELECT name, is_restricted, restriction_reason FROM files WHERE id = ?', [existing.target_id])
+    const target = queryOne('SELECT name, folder_id, is_restricted, restriction_reason FROM files WHERE id = ?', [existing.target_id])
     if (target && target.is_restricted) {
       return res.status(403).json({
         error: `Descarga bloqueada: "${target.name}" está restringido por moderación. Motivo: ${target.restriction_reason || 'Contenido sujeto a moderación.'}`,
         isRestricted: true,
         restrictionReason: target.restriction_reason || null
+      })
+    }
+    const restrictedParent = target ? findRestrictedFolderInAncestors(target.folder_id) : null
+    if (restrictedParent) {
+      return res.status(403).json({
+        error: `Descarga bloqueada: la carpeta "${restrictedParent.name}" está restringida por moderación. Motivo: ${restrictedParent.restriction_reason || 'Contenido sujeto a moderación.'}`,
+        isRestricted: true,
+        restrictionReason: restrictedParent.restriction_reason || null
+      })
+    }
+  } else if (existing.target_type === 'folder') {
+    const restrictedFolder = findRestrictedFolderInAncestors(existing.target_id)
+    if (restrictedFolder) {
+      return res.status(403).json({
+        error: `Descarga bloqueada: la carpeta "${restrictedFolder.name}" está restringida por moderación. Motivo: ${restrictedFolder.restriction_reason || 'Contenido sujeto a moderación.'}`,
+        isRestricted: true,
+        restrictionReason: restrictedFolder.restriction_reason || null
       })
     }
   }
@@ -1672,9 +1962,28 @@ app.post('/api/download-links/:id/record-download', (req, res) => {
       restrictionReason: file.restriction_reason || null
     })
   }
+  const restrictedParent = findRestrictedFolderInAncestors(link.target_type === 'folder' ? link.target_id : file.folder_id)
+  if (restrictedParent) {
+    return res.status(403).json({
+      error: `Descarga bloqueada: la carpeta "${restrictedParent.name}" está restringida por moderación. Motivo: ${restrictedParent.restriction_reason || 'Contenido sujeto a moderación.'}`,
+      isRestricted: true,
+      restrictionReason: restrictedParent.restriction_reason || null
+    })
+  }
 
   runStatement('UPDATE download_links SET downloads_count = downloads_count + 1 WHERE id = ?', [id])
   runStatement('UPDATE files SET downloads_count = downloads_count + 1 WHERE id = ?', [fileId])
+
+  logTraceabilityEvent({
+    userId: link.user_id,
+    action: 'Descarga por enlace',
+    targetType: 'file',
+    targetId: fileId,
+    targetName: file.name,
+    folderId: link.target_type === 'folder' ? link.target_id : (file.folder_id || null),
+    linkId: id,
+    details: `Descargado mediante enlace "${link.title}"`
+  })
 
   const updatedLink = queryOne('SELECT downloads_count FROM download_links WHERE id = ?', [id])
   const updatedFile = queryOne('SELECT downloads_count FROM files WHERE id = ?', [fileId])
@@ -1699,6 +2008,19 @@ app.patch('/api/download-links/:id/revoke', requireAuth, (req, res) => {
     'UPDATE download_links SET is_revoked = 1, revoked_at = ? WHERE id = ?',
     [revokedAt, id]
   )
+  const targetRow = existing.target_type === 'folder'
+    ? queryOne('SELECT name FROM folders WHERE id = ?', [existing.target_id])
+    : queryOne('SELECT name, folder_id FROM files WHERE id = ?', [existing.target_id])
+  logTraceabilityEvent({
+    userId: existing.user_id,
+    action: 'Enlace revocado',
+    targetType: existing.target_type,
+    targetId: existing.target_id,
+    targetName: targetRow?.name || existing.title,
+    folderId: existing.target_type === 'folder' ? existing.target_id : (targetRow?.folder_id || null),
+    linkId: id,
+    details: `Enlace "${existing.title}" revocado`
+  })
   res.json({
     revoked: true,
     link: mapLink(queryOne('SELECT * FROM download_links WHERE id = ?', [id]))
@@ -1723,6 +2045,19 @@ app.delete('/api/download-links/:id', requireAuth, (req, res) => {
     'UPDATE download_links SET is_revoked = 1, revoked_at = ? WHERE id = ?',
     [revokedAt, id]
   )
+  const targetRow = existing.target_type === 'folder'
+    ? queryOne('SELECT name FROM folders WHERE id = ?', [existing.target_id])
+    : queryOne('SELECT name, folder_id FROM files WHERE id = ?', [existing.target_id])
+  logTraceabilityEvent({
+    userId: existing.user_id,
+    action: 'Enlace revocado',
+    targetType: existing.target_type,
+    targetId: existing.target_id,
+    targetName: targetRow?.name || existing.title,
+    folderId: existing.target_type === 'folder' ? existing.target_id : (targetRow?.folder_id || null),
+    linkId: id,
+    details: `Enlace "${existing.title}" revocado`
+  })
   res.json({
     revoked: true,
     link: mapLink(queryOne('SELECT * FROM download_links WHERE id = ?', [id]))
@@ -1979,6 +2314,9 @@ app.get('/api/proxy-download', async (req, res) => {
     const shareResult = buildPublicSharePayload(String(shareToken), String(pwd || ''), true)
     if (shareResult.status !== 200 || shareResult.body?.locked) {
       return res.status(403).json({ error: 'Enlace compartido inválido o no desbloqueado.' })
+    }
+    if (shareResult.body.folder?.isRestricted) {
+      return res.status(403).json({ error: 'La carpeta compartida está restringida por moderación.' })
     }
     const allowedFiles = shareResult.body.file ? [shareResult.body.file] : (shareResult.body.folderFiles || [])
     const matching = allowedFiles.find(f => f && !f.isRestricted && f.url === url)

@@ -21,6 +21,7 @@ import { ResetPasswordModal } from './components/auth/ResetPasswordModal'
 import { ProfileModal } from './components/auth/ProfileModal'
 import { FileUploadModal } from './components/files/FileUploadModal'
 import { CreateFolderModal } from './components/folders/CreateFolderModal'
+import { ManageFolderModal } from './components/folders/ManageFolderModal'
 import { FilePreviewModal } from './components/files/FilePreviewModal'
 import { FileDetailsModal } from './components/files/FileDetailsModal'
 import { MoveCopyModal } from './components/files/MoveCopyModal'
@@ -29,6 +30,7 @@ import { UpgradeModal } from './components/plans/UpgradeModal'
 import { PaymentModal } from './components/plans/PaymentModal'
 import { PlanComparison } from './components/plans/PlanComparison'
 import { PublicShareView } from './components/shares/PublicShareView'
+import { ReportsView } from './components/reports/ReportsView'
 
 const AppContent = () => {
   const {
@@ -68,6 +70,7 @@ const AppContent = () => {
   const [isUpgradeOpen, setIsUpgradeOpen] = useState(false)
   const [planToPay, setPlanToPay] = useState(null)
   const [folderToEdit, setFolderToEdit] = useState(null)
+  const [folderToManage, setFolderToManage] = useState(null)
   const [shareTarget, setShareTarget] = useState(null)
   const [moveCopyTarget, setMoveCopyTarget] = useState(null)
 
@@ -213,6 +216,7 @@ const AppContent = () => {
             { id: 'files', label: 'Archivos' },
             { id: 'trash', label: 'Papelera' },
             { id: 'stats', label: 'Estadísticas' },
+            { id: 'reports', label: 'Reportes' },
             { id: 'plans', label: 'Planes' },
             ...(currentUser.role === 'admin' ? [{ id: 'admin', label: 'Administración' }] : [])
           ].map(item => (
@@ -325,6 +329,7 @@ const AppContent = () => {
                     setFolderToEdit(folder)
                     setIsCreateFolderModalOpen(true)
                   }}
+                  onManageFolder={(folder) => setFolderToManage(folder)}
                   onShareTarget={(target) => setShareTarget(target)}
                   onMoveCopy={(file, mode) => setMoveCopyTarget({ file, mode })}
                   onPreviewFile={(file) => setPreviewFile(file)}
@@ -337,6 +342,8 @@ const AppContent = () => {
               {activeView === 'stats' && (
                 <StatsDashboard onOpenUpgrade={() => setIsUpgradeOpen(true)} />
               )}
+
+              {activeView === 'reports' && <ReportsView />}
 
               {activeView === 'plans' && (
                 <div className="space-y-6">
@@ -431,6 +438,12 @@ const AppContent = () => {
           setFolderToEdit(null)
         }}
         folderToEdit={folderToEdit}
+      />
+
+      <ManageFolderModal
+        folder={folders.find(f => f.id === folderToManage?.id) || folderToManage}
+        isOpen={Boolean(folderToManage)}
+        onClose={() => setFolderToManage(null)}
       />
 
       <FilePreviewModal

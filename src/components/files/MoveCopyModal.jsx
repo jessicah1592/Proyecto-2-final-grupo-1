@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { X, Folder, FolderInput, Copy, AlertCircle, Check } from 'lucide-react'
 import { useFiles } from '../../context/FileContext'
 import { useAuth } from '../../context/AuthContext'
@@ -13,6 +13,15 @@ export const MoveCopyModal = ({ file, mode = 'move', isOpen, onClose }) => {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [isProcessing, setIsProcessing] = useState(false)
+
+  useEffect(() => {
+    if (isOpen && file) {
+      setSelectedFolderId(file.folderId || null)
+      setOperationMode(mode || 'move')
+      setError('')
+      setSuccess('')
+    }
+  }, [isOpen, file?.id, file?.folderId, mode])
 
   if (!isOpen || !file || !currentUser) return null
 
@@ -29,7 +38,7 @@ export const MoveCopyModal = ({ file, mode = 'move', isOpen, onClose }) => {
           setError('El archivo ya se encuentra en esta carpeta.')
           return
         }
-        moveFile(file.id, selectedFolderId)
+        await moveFile(file.id, selectedFolderId)
         setSuccess('¡Archivo movido con éxito!')
       } else {
         await duplicateFile(file.id, selectedFolderId, currentUser.id, currentUser.storageLimit)
