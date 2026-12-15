@@ -14,7 +14,7 @@ import {
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 const dbDir = path.resolve(__dirname, '..', 'database')
-const dbPath = path.join(dbDir, 'cloudbox.sqlite')
+const dbPath = process.env.DB_PATH ? path.resolve(process.env.DB_PATH) : path.join(dbDir, 'cloudbox.sqlite')
 
 let SQL = null
 let db = null

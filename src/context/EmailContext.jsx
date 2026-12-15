@@ -17,24 +17,31 @@ export const EmailProvider = ({ children }) => {
   }, [emails])
 
   useEffect(() => {
-    let isMounted = true
-    const loadEmailData = async () => {
-      try {
-        const dbEmails = await apiRequest('/emails')
-        if (isMounted) {
-          emailsRef.current = dbEmails
-          hasLoadedRef.current = true
-          setEmails(dbEmails)
-        }
-      } catch (e) {
-      }
-    }
-    loadEmailData()
     return () => {
-      isMounted = false
       if (notifyTimerRef.current) clearTimeout(notifyTimerRef.current)
     }
   }, [])
+
+  const loadEmails = async () => {
+    try {
+      const dbEmails = await apiRequest('/emails')
+      emailsRef.current = dbEmails
+      hasLoadedRef.current = true
+      setEmails(dbEmails)
+      return dbEmails
+    } catch (e) {
+      return []
+    }
+  }
+
+  const clearLocalEmails = () => {
+    emailsRef.current = []
+    hasLoadedRef.current = false
+    setEmails([])
+    setActiveEmail(null)
+    setIsInboxOpen(false)
+    dismissNotification()
+  }
 
   const dismissNotification = () => {
     if (notifyTimerRef.current) clearTimeout(notifyTimerRef.current)
@@ -151,6 +158,8 @@ export const EmailProvider = ({ children }) => {
         lastNotification,
         dismissNotification,
         addEmailRecord,
+        loadEmails,
+        clearLocalEmails,
         refreshEmails,
         openEmailInInbox,
         sendEmail,

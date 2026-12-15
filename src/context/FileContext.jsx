@@ -29,7 +29,20 @@ export const FileProvider = ({ children }) => {
   const [isCreateFolderModalOpen, setIsCreateFolderModalOpen] = useState(false)
 
   useEffect(() => {
+    if (!currentUser?.id) {
+      setFolders([])
+      setFiles([])
+      setDownloadLinks([])
+      setCurrentFolderId(null)
+      setPreviewFile(null)
+      setDetailsFile(null)
+      setShareModalTarget(null)
+      setMoveCopyTarget(null)
+      setIsLoadingFiles(false)
+      return
+    }
     let isMounted = true
+    setIsLoadingFiles(true)
     const loadFileData = async () => {
       try {
         const [dbFolders, dbFiles, dbLinks] = await Promise.all([
@@ -51,7 +64,7 @@ export const FileProvider = ({ children }) => {
     return () => {
       isMounted = false
     }
-  }, [])
+  }, [currentUser?.id])
 
   // Sincroniza periódicamente el estado de moderación (restricciones y eliminaciones) con el servidor
   // para que el propietario vea los cambios sin recargar la página.
@@ -411,15 +424,14 @@ export const FileProvider = ({ children }) => {
     apiRequest(`/download-links/${linkId}/revoke`, { method: 'PATCH' }).catch(() => {})
   }
 
-  const recordDownload = async (linkId, fileId = null) => {
+  const recordDownload = async (linkId, fileId = null, sharePassword = '') => {
     const link = downloadLinks.find(l => l.id === linkId)
-    if (!link) return
-    const targetFileId = link.targetType === 'file' ? link.targetId : fileId
+    const targetFileId = link ? (link.targetType === 'file' ? link.targetId : fileId) : fileId
     if (targetFileId && files.find(f => f.id === targetFileId)?.isRestricted) return
 
     const result = await apiRequest(`/download-links/${linkId}/record-download`, {
       method: 'POST',
-      body: JSON.stringify({ fileId: targetFileId })
+      body: JSON.stringify({ fileId: targetFileId, password: sharePassword })
     })
     setDownloadLinks(prev => prev.map(item => item.id === linkId
       ? { ...item, downloadsCount: Math.max(item.downloadsCount || 0, result.downloadsCount) }

@@ -12,6 +12,7 @@ import {
   isStrongPassword,
   PASSWORD_REQUIREMENT_TEXT
 } from '../src/utils/validation.js'
+import { STORAGE_PLANS } from '../src/data/initialData.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -49,7 +50,7 @@ const buildEmailHtml = ({ subject, body, token, actionUrl, type, originalRecipie
   const actionLabel = type === 'PASSWORD_RESET' ? 'Restablecer Contraseña' : 'Confirmar Mi Cuenta'
   return `
     <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;background:#f8fafc;border-radius:16px;">
-      <div style="background:#4f46e5;color:#ffffff;padding:20px 24px;border-radius:12px 12px 0 0;">
+      <div style="background:#1e3a5f;color:#ffffff;padding:20px 24px;border-radius:12px 12px 0 0;">
         ${includeLogo ? `
           <table role="presentation" cellpadding="0" cellspacing="0" border="0">
             <tr>
@@ -69,14 +70,14 @@ const buildEmailHtml = ({ subject, body, token, actionUrl, type, originalRecipie
         ${originalRecipient ? `<p style="background:#eef2ff;color:#3730a3;padding:8px 12px;border-radius:8px;font-size:12px;margin-top:0;"><strong>Cuenta de prueba registrada:</strong> ${escapeHtml(originalRecipient)}</p>` : ''}
         <p style="color:#334155;font-size:14px;line-height:1.6;margin-top:0;white-space:pre-line;">${escapeHtml(body)}</p>
         ${token ? `
-          <div style="margin:20px 0;padding:16px;background:#eef2ff;border:1px solid #c7d2fe;border-radius:10px;text-align:center;">
-            <span style="display:block;font-size:11px;color:#4f46e5;font-weight:bold;text-transform:uppercase;">Código de verificación</span>
-            <strong style="font-size:28px;letter-spacing:6px;color:#312e81;font-family:monospace;">${escapeHtml(token)}</strong>
+          <div style="margin:20px 0;padding:16px;background:#f0f4f8;border:1px solid #bacae0;border-radius:10px;text-align:center;">
+            <span style="display:block;font-size:11px;color:#1e3a5f;font-weight:bold;text-transform:uppercase;">Código de verificación</span>
+            <strong style="font-size:28px;letter-spacing:6px;color:#0d1b2e;font-family:monospace;">${escapeHtml(token)}</strong>
           </div>
         ` : ''}
         ${actionUrl ? `
           <div style="text-align:center;margin:24px 0 12px;">
-            <a href="${escapeHtml(actionUrl)}" style="display:inline-block;background:#4f46e5;color:#ffffff;text-decoration:none;font-weight:bold;font-size:14px;padding:12px 24px;border-radius:10px;">
+            <a href="${escapeHtml(actionUrl)}" style="display:inline-block;background:#1e3a5f;color:#ffffff;text-decoration:none;font-weight:bold;font-size:14px;padding:12px 24px;border-radius:10px;">
               ${actionLabel}
             </a>
           </div>
@@ -115,10 +116,10 @@ const sendViaGmail = async ({ to, subject, html, includeLogo }) => {
       html,
       attachments: includeLogo
         ? [{
-            filename: 'cloudbox-logo.png',
-            path: path.resolve(__dirname, '../src/logo.png'),
-            cid: 'cloudbox-logo'
-          }]
+          filename: 'cloudbox-logo.png',
+          path: path.resolve(__dirname, '../src/logo.png'),
+          cid: 'cloudbox-logo'
+        }]
         : []
     })
 
@@ -432,6 +433,39 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true, storage: 'sqlite' })
 })
 
+const requireAuth = (req, res, next) => {
+  const { user, reason } = resolveSessionFromRequest(req)
+  if (!user) {
+    if (reason) clearSessionCookie(res)
+    if (reason === 'account_blocked') {
+      return res.status(403).json({
+        error: BLOCKED_ACCOUNT_LOGIN_MESSAGE,
+        isBlocked: true
+      })
+    }
+    return res.status(401).json({ error: 'No autorizado. Debes iniciar sesión para continuar.' })
+  }
+  req.authUser = user
+  next()
+}
+
+const requireAdmin = (req, res, next) => {
+  if (!req.authUser || req.authUser.role !== 'admin') {
+    return res.status(403).json({ error: 'Acceso denegado. Se requieren permisos de administrador.' })
+  }
+  next()
+}
+
+const sanitizePublicUser = (u) => ({
+  id: u.id,
+  name: u.name,
+  email: u.email,
+  role: u.role,
+  bio: u.bio,
+  avatar: u.avatar,
+  isBlocked: Boolean(u.isBlocked ?? u.is_blocked)
+})
+
 const sanitizeUser = (u) => ({
   id: u.id,
   name: u.name,
@@ -447,9 +481,18 @@ const sanitizeUser = (u) => ({
   createdAt: u.createdAt ?? u.created_at
 })
 
-app.get('/api/users', (req, res) => {
+app.get('/api/users', requireAuth, (req, res) => {
   const rows = queryAll('SELECT * FROM users')
-  res.json(rows.map(u => sanitizeUser(mapUser(u))))
+  const isAdmin = req.authUser.role === 'admin'
+  res.json(
+    rows.map(u => {
+      const mapped = mapUser(u)
+      if (isAdmin || mapped.id === req.authUser.id) {
+        return sanitizeUser(mapped)
+      }
+      return sanitizePublicUser(mapped)
+    })
+  )
 })
 
 app.post('/api/auth/register', async (req, res) => {
@@ -787,10 +830,41 @@ app.post('/api/auth/reset-password', async (req, res) => {
   res.json({ ok: true, message: 'Contraseña restablecida con éxito. Ya puedes iniciar sesión.' })
 })
 
-app.patch('/api/users/:id', async (req, res) => {
+app.patch('/api/users/:id', requireAuth, async (req, res) => {
   const { id } = req.params
+  const isAdmin = req.authUser.role === 'admin'
+  if (!isAdmin && req.authUser.id !== id) {
+    return res.status(403).json({ error: 'No tienes permiso para modificar otra cuenta.' })
+  }
+
   const existing = queryOne('SELECT * FROM users WHERE id = ?', [id])
   if (!existing) return res.status(404).json({ error: 'Usuario no encontrado' })
+
+  if (!isAdmin) {
+    const cleanName = req.body.name !== undefined ? String(req.body.name).trim() : existing.name
+    if (!isValidFullName(cleanName)) {
+      return res.status(400).json({ error: 'El nombre solo puede contener letras, guiones (-), guiones bajos (_), puntos (.) y espacios.' })
+    }
+    let nextPlan = existing.plan
+    let nextStorageLimit = Number(existing.storage_limit)
+    if (req.body.plan !== undefined) {
+      const matchedPlan = STORAGE_PLANS.find(p => p.id === req.body.plan)
+      if (!matchedPlan) {
+        return res.status(400).json({ error: 'Plan de almacenamiento inválido.' })
+      }
+      nextPlan = matchedPlan.id
+      nextStorageLimit = matchedPlan.sizeBytes
+    }
+    const nextBio = req.body.bio !== undefined ? String(req.body.bio).trim() : existing.bio
+    const nextAvatar = req.body.avatar || existing.avatar
+
+    runStatement(
+      `UPDATE users SET name = ?, bio = ?, avatar = ?, plan = ?, storage_limit = ? WHERE id = ?`,
+      [cleanName, nextBio || '', nextAvatar || '', nextPlan, nextStorageLimit, id]
+    )
+    const updatedRow = queryOne('SELECT * FROM users WHERE id = ?', [id])
+    return res.json(sanitizeUser(mapUser(updatedRow)))
+  }
 
   const nextPassword = req.body.password
     ? await bcrypt.hash(String(req.body.password), 10)
@@ -864,32 +938,6 @@ app.get('/api/session', (req, res) => {
   res.json({ currentUserId: user.id })
 })
 
-app.put('/api/session', (req, res) => {
-  const { currentUserId } = req.body
-  if (currentUserId) {
-    const userRow = queryOne('SELECT * FROM users WHERE id = ?', [currentUserId])
-    if (!userRow) {
-      return res.status(404).json({ error: 'Usuario no encontrado.' })
-    }
-    if (userRow.is_blocked) {
-      clearStoredSessionIfMatches(currentUserId)
-      clearSessionCookie(res)
-      return res.status(403).json({
-        error: BLOCKED_ACCOUNT_LOGIN_MESSAGE,
-        isBlocked: true
-      })
-    }
-    setSessionCookie(res, userRow)
-    return res.json({ currentUserId: userRow.id })
-  }
-  clearSessionCookie(res)
-  runStatement(
-    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-    ['current_user_id', JSON.stringify(null)]
-  )
-  res.json({ currentUserId: null })
-})
-
 const findDuplicateFolder = ({ userId, name, parentId, excludeId = null }) => {
   const cleanName = String(name || '').trim()
   if (!cleanName) return null
@@ -909,19 +957,22 @@ const findDuplicateFolder = ({ userId, name, parentId, excludeId = null }) => {
   )
 }
 
-app.get('/api/folders', (req, res) => {
-  const rows = queryAll('SELECT * FROM folders ORDER BY created_at DESC')
+app.get('/api/folders', requireAuth, (req, res) => {
+  const rows = req.authUser.role === 'admin'
+    ? queryAll('SELECT * FROM folders ORDER BY created_at DESC')
+    : queryAll('SELECT * FROM folders WHERE user_id = ? ORDER BY created_at DESC', [req.authUser.id])
   res.json(rows.map(mapFolder))
 })
 
-app.post('/api/folders', (req, res) => {
+app.post('/api/folders', requireAuth, (req, res) => {
   const f = req.body || {}
+  const ownerId = req.authUser.id
   const cleanName = String(f.name || '').trim()
   if (!cleanName) {
     return res.status(400).json({ error: 'El nombre de la carpeta es obligatorio.' })
   }
   const duplicate = findDuplicateFolder({
-    userId: f.userId,
+    userId: ownerId,
     name: cleanName,
     parentId: f.parentId || null
   })
@@ -935,7 +986,7 @@ app.post('/api/folders', (req, res) => {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       f.id,
-      f.userId,
+      ownerId,
       cleanName,
       f.parentId || null,
       f.color || '#6366f1',
@@ -944,15 +995,18 @@ app.post('/api/folders', (req, res) => {
       f.createdAt
     ]
   )
-  res.json({ ...f, name: cleanName })
+  res.json({ ...f, userId: ownerId, name: cleanName })
 })
 
-app.patch('/api/folders/:id', (req, res) => {
+app.patch('/api/folders/:id', requireAuth, (req, res) => {
   const { id } = req.params
   const existing = queryOne('SELECT * FROM folders WHERE id = ?', [id])
   if (!existing) return res.status(404).json({ error: 'Carpeta no encontrada' })
+  if (req.authUser.role !== 'admin' && existing.user_id !== req.authUser.id) {
+    return res.status(403).json({ error: 'No tienes permiso para modificar esta carpeta.' })
+  }
 
-  const mapped = { ...mapFolder(existing), ...req.body }
+  const mapped = { ...mapFolder(existing), ...req.body, userId: existing.user_id }
   mapped.name = String(mapped.name || '').trim()
   if (!mapped.isDeleted && req.body.name !== undefined) {
     if (!mapped.name) {
@@ -1039,25 +1093,28 @@ const collectFolderTreeIds = (rootId) => {
   return ids
 }
 
-app.delete('/api/folders/:id', async (req, res) => {
+app.delete('/api/folders/:id', requireAuth, async (req, res) => {
   const { id } = req.params
+  const folder = queryOne('SELECT * FROM folders WHERE id = ?', [id])
+  if (!folder) return res.status(404).json({ error: 'Carpeta no encontrada' })
 
   if (!isTruthyFlag(req.query.moderation)) {
+    if (req.authUser.role !== 'admin' && folder.user_id !== req.authUser.id) {
+      return res.status(403).json({ error: 'No tienes permiso para eliminar esta carpeta.' })
+    }
     runStatement('DELETE FROM folders WHERE id = ?', [id])
     return res.json({ deleted: true })
   }
 
   // Eliminación definitiva por moderación (solo administradores, con motivo obligatorio)
-  const actor = resolveAdminActor(req.query.actorId)
-  if (!actor) {
+  if (req.authUser.role !== 'admin') {
     return res.status(403).json({ error: 'Solo un administrador puede eliminar contenido por moderación.' })
   }
+  const actor = req.authUser
   const reason = String(req.query.reason || '').trim()
   if (!reason) {
     return res.status(400).json({ error: 'Debes indicar el motivo de la eliminación.' })
   }
-  const folder = queryOne('SELECT * FROM folders WHERE id = ?', [id])
-  if (!folder) return res.status(404).json({ error: 'Carpeta no encontrada' })
 
   const folderIds = collectFolderTreeIds(id)
   const folderPlaceholders = folderIds.map(() => '?').join(',')
@@ -1095,24 +1152,36 @@ app.delete('/api/folders/:id', async (req, res) => {
   })
 })
 
-// Estado liviano de moderaci\u00f3n (sin contenido de archivos) para sincronizaci\u00f3n peri\u00f3dica del cliente
-app.get('/api/files-state', (req, res) => {
-  const files = queryAll('SELECT id, is_restricted, restriction_reason FROM files').map(f => ({
+// Estado liviano de moderación (sin contenido de archivos) para sincronización periódica del cliente
+app.get('/api/files-state', requireAuth, (req, res) => {
+  const isAdmin = req.authUser.role === 'admin'
+  const fileRows = isAdmin
+    ? queryAll('SELECT id, is_restricted, restriction_reason FROM files')
+    : queryAll('SELECT id, is_restricted, restriction_reason FROM files WHERE user_id = ?', [req.authUser.id])
+  const folderRows = isAdmin
+    ? queryAll('SELECT id FROM folders')
+    : queryAll('SELECT id FROM folders WHERE user_id = ?', [req.authUser.id])
+  const files = fileRows.map(f => ({
     id: f.id,
     isRestricted: Boolean(f.is_restricted),
     restrictionReason: f.restriction_reason || null
   }))
-  const folderIds = queryAll('SELECT id FROM folders').map(f => f.id)
+  const folderIds = folderRows.map(f => f.id)
   res.json({ files, folderIds })
 })
 
-app.get('/api/files', (req, res) => {
-  const rows = queryAll('SELECT * FROM files ORDER BY created_at DESC')
+app.get('/api/files', requireAuth, (req, res) => {
+  const rows = req.authUser.role === 'admin'
+    ? queryAll('SELECT * FROM files ORDER BY created_at DESC')
+    : queryAll('SELECT * FROM files WHERE user_id = ? ORDER BY created_at DESC', [req.authUser.id])
   res.json(rows.map(mapFile))
 })
 
-app.get('/api/stats/:userId', (req, res) => {
+app.get('/api/stats/:userId', requireAuth, (req, res) => {
   const { userId } = req.params
+  if (req.authUser.role !== 'admin' && req.authUser.id !== userId) {
+    return res.status(403).json({ error: 'No tienes permiso para consultar estadísticas de otra cuenta.' })
+  }
   const user = queryOne('SELECT plan, storage_limit FROM users WHERE id = ?', [userId])
   if (!user) return res.status(404).json({ error: 'No se encontró la cuenta solicitada.' })
 
@@ -1186,19 +1255,23 @@ app.get('/api/stats/:userId', (req, res) => {
   })
 })
 
-app.post('/api/files', (req, res) => {
+app.post('/api/files', requireAuth, (req, res) => {
   const f = req.body || {}
+  const ownerId = req.authUser.id
+  if (f.userId && f.userId !== ownerId && req.authUser.role !== 'admin') {
+    return res.status(403).json({ error: 'No puedes subir archivos a la cuenta de otro usuario.' })
+  }
   const size = Number(f.size)
   if (!Number.isSafeInteger(size) || size < 0) {
     return res.status(400).json({ error: 'El tamaño del archivo no es válido.' })
   }
 
-  const owner = queryOne('SELECT storage_limit FROM users WHERE id = ?', [f.userId])
+  const owner = queryOne('SELECT storage_limit FROM users WHERE id = ?', [ownerId])
   if (!owner) return res.status(404).json({ error: 'No se encontró la cuenta propietaria del archivo.' })
 
   const storage = queryOne(
     'SELECT COALESCE(SUM(size), 0) AS used FROM files WHERE user_id = ? AND is_deleted = 0',
-    [f.userId]
+    [ownerId]
   )
   const storageUsed = Number(storage?.used || 0)
   const storageLimit = Number(owner.storage_limit)
@@ -1216,7 +1289,7 @@ app.post('/api/files', (req, res) => {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       f.id,
-      f.userId,
+      ownerId,
       f.folderId || null,
       f.name,
       size,
@@ -1226,21 +1299,26 @@ app.post('/api/files', (req, res) => {
       f.content || null,
       0,
       null,
-      f.isRestricted ? 1 : 0,
-      f.restrictionReason || null,
-      f.downloadsCount || 0,
+      0,
+      null,
+      0,
       f.createdAt
     ]
   )
-  res.json({ ...f, size, isDeleted: false, deletedAt: null })
+  res.json({ ...f, userId: ownerId, size, isDeleted: false, deletedAt: null, isRestricted: false, restrictionReason: null })
 })
 
-app.patch('/api/files/:id', async (req, res) => {
+app.patch('/api/files/:id', requireAuth, async (req, res) => {
   const { id } = req.params
   const existing = queryOne('SELECT * FROM files WHERE id = ?', [id])
   if (!existing) return res.status(404).json({ error: 'Archivo no encontrado' })
 
   const { actorId, ...changes } = req.body || {}
+  const isAdmin = req.authUser.role === 'admin'
+  if (!isAdmin && existing.user_id !== req.authUser.id) {
+    return res.status(403).json({ error: 'No tienes permiso para modificar este archivo.' })
+  }
+
   const wasRestricted = Boolean(existing.is_restricted)
   const nextRestricted = changes.isRestricted === undefined ? wasRestricted : Boolean(changes.isRestricted)
   let nextReason = changes.restrictionReason === undefined
@@ -1254,7 +1332,7 @@ app.patch('/api/files/:id', async (req, res) => {
     (nextRestricted && nextReason !== (existing.restriction_reason || null))
 
   // Solo un administrador puede restringir o habilitar archivos
-  const actor = restrictionChanged ? resolveAdminActor(actorId) : null
+  const actor = restrictionChanged && isAdmin ? req.authUser : null
   if (restrictionChanged && !actor) {
     return res.status(403).json({ error: 'Solo un administrador puede restringir o habilitar archivos.' })
   }
@@ -1311,25 +1389,28 @@ app.patch('/api/files/:id', async (req, res) => {
   res.json({ ...mapped, notification, notificationSkipped })
 })
 
-app.delete('/api/files/:id', async (req, res) => {
+app.delete('/api/files/:id', requireAuth, async (req, res) => {
   const { id } = req.params
+  const file = queryOne('SELECT * FROM files WHERE id = ?', [id])
+  if (!file) return res.status(404).json({ error: 'Archivo no encontrado' })
 
   if (!isTruthyFlag(req.query.moderation)) {
+    if (req.authUser.role !== 'admin' && file.user_id !== req.authUser.id) {
+      return res.status(403).json({ error: 'No tienes permiso para eliminar este archivo.' })
+    }
     runStatement('DELETE FROM files WHERE id = ?', [id])
     return res.json({ deleted: true })
   }
 
   // Eliminación definitiva por moderación (solo administradores, con motivo obligatorio)
-  const actor = resolveAdminActor(req.query.actorId)
-  if (!actor) {
+  if (req.authUser.role !== 'admin') {
     return res.status(403).json({ error: 'Solo un administrador puede eliminar contenido por moderación.' })
   }
+  const actor = req.authUser
   const reason = String(req.query.reason || '').trim()
   if (!reason) {
     return res.status(400).json({ error: 'Debes indicar el motivo de la eliminación.' })
   }
-  const file = queryOne('SELECT * FROM files WHERE id = ?', [id])
-  if (!file) return res.status(404).json({ error: 'Archivo no encontrado' })
 
   runStatement('DELETE FROM download_links WHERE target_id = ?', [id])
   runStatement('DELETE FROM files WHERE id = ?', [id])
@@ -1346,15 +1427,108 @@ app.delete('/api/files/:id', async (req, res) => {
   res.json({ deleted: true, notification: record, notificationSkipped: skipped })
 })
 
-app.get('/api/download-links', (req, res) => {
-  const rows = queryAll('SELECT * FROM download_links ORDER BY created_at DESC')
+const buildPublicSharePayload = (token, suppliedPassword = '', rejectWrongPassword = false) => {
+  const link = queryOne('SELECT * FROM download_links WHERE token = ?', [String(token || '').trim()])
+  if (!link) {
+    return { status: 404, body: { error: 'El enlace de descarga que intentas abrir ya no existe.' } }
+  }
+  if (link.is_revoked) {
+    return { status: 410, body: { error: 'El enlace de descarga que intentas abrir ha sido revocado.', isRevoked: true } }
+  }
+  if (link.expires_at && new Date(link.expires_at) < new Date()) {
+    return {
+      status: 410,
+      body: { error: 'Este enlace de descarga ha expirado.', isExpired: true, expiresAt: link.expires_at }
+    }
+  }
+
+  const safeLockedLink = {
+    id: link.id,
+    targetType: link.target_type,
+    title: link.title,
+    token: link.token,
+    requiresPassword: Boolean(link.password),
+    expiresAt: link.expires_at,
+    createdAt: link.created_at
+  }
+
+  if (link.password && String(suppliedPassword || '').trim() !== link.password) {
+    if (rejectWrongPassword) {
+      return { status: 401, body: { error: 'Contraseña incorrecta. Por favor intenta de nuevo.' } }
+    }
+    return { status: 200, body: { locked: true, link: safeLockedLink } }
+  }
+
+  const owner = queryOne('SELECT name FROM users WHERE id = ?', [link.user_id])
+  const safeLink = {
+    ...safeLockedLink,
+    userId: link.user_id,
+    targetId: link.target_id,
+    downloadsCount: Number(link.downloads_count || 0)
+  }
+
+  if (link.target_type === 'folder') {
+    const folderRow = queryOne('SELECT * FROM folders WHERE id = ? AND is_deleted = 0', [link.target_id])
+    if (!folderRow) {
+      return { status: 404, body: { error: 'La carpeta compartida ya no está disponible.' } }
+    }
+    const folderFiles = queryAll(
+      'SELECT * FROM files WHERE folder_id = ? AND is_deleted = 0 ORDER BY created_at DESC',
+      [link.target_id]
+    ).map(mapFile)
+    return {
+      status: 200,
+      body: {
+        locked: false,
+        link: safeLink,
+        ownerName: owner?.name || 'Usuario',
+        folder: mapFolder(folderRow),
+        folderFiles,
+        file: null
+      }
+    }
+  }
+
+  const fileRow = queryOne('SELECT * FROM files WHERE id = ? AND is_deleted = 0', [link.target_id])
+  if (!fileRow) {
+    return { status: 404, body: { error: 'El archivo compartido ya no está disponible.' } }
+  }
+  return {
+    status: 200,
+    body: {
+      locked: false,
+      link: safeLink,
+      ownerName: owner?.name || 'Usuario',
+      file: mapFile(fileRow),
+      folder: null,
+      folderFiles: []
+    }
+  }
+}
+
+app.get('/api/public/share/:token', (req, res) => {
+  const result = buildPublicSharePayload(req.params.token, req.query.pwd || '', false)
+  res.status(result.status).json(result.body)
+})
+
+app.post('/api/public/share/:token/unlock', (req, res) => {
+  const result = buildPublicSharePayload(req.params.token, req.body?.password || '', true)
+  res.status(result.status).json(result.body)
+})
+
+app.get('/api/download-links', requireAuth, (req, res) => {
+  const rows = req.authUser.role === 'admin'
+    ? queryAll('SELECT * FROM download_links ORDER BY created_at DESC')
+    : queryAll('SELECT * FROM download_links WHERE user_id = ? ORDER BY created_at DESC', [req.authUser.id])
   res.json(rows.map(mapLink))
 })
 
-app.get('/api/reports/traceability', (req, res) => {
+app.get('/api/reports/traceability', requireAuth, (req, res) => {
   const targetType = String(req.query.targetType || '').trim()
   const targetId = String(req.query.targetId || '').trim()
-  const userId = String(req.query.userId || '').trim()
+  const isAdmin = req.authUser.role === 'admin'
+  const requestedUserId = String(req.query.userId || '').trim()
+  const userId = isAdmin ? requestedUserId : req.authUser.id
 
   const clauses = []
   const params = []
@@ -1389,14 +1563,27 @@ app.get('/api/reports/traceability', (req, res) => {
   )
 })
 
-app.post('/api/download-links', (req, res) => {
-  const l = req.body
+app.post('/api/download-links', requireAuth, (req, res) => {
+  const l = req.body || {}
+  const ownerId = req.authUser.id
+  const targetTable = l.targetType === 'folder' ? 'folders' : l.targetType === 'file' ? 'files' : null
+  if (!targetTable) {
+    return res.status(400).json({ error: 'Tipo de recurso inválido.' })
+  }
+  const targetRow = queryOne(`SELECT id, user_id FROM ${targetTable} WHERE id = ?`, [l.targetId])
+  if (!targetRow) {
+    return res.status(404).json({ error: 'El recurso compartido no existe.' })
+  }
+  if (req.authUser.role !== 'admin' && targetRow.user_id !== ownerId) {
+    return res.status(403).json({ error: 'No tienes permiso para compartir este recurso.' })
+  }
+
   runStatement(
     `INSERT INTO download_links (id, user_id, target_type, target_id, title, token, password, include_password_in_url, expires_at, downloads_count, is_revoked, revoked_at, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       l.id,
-      l.userId,
+      ownerId,
       l.targetType,
       l.targetId,
       l.title,
@@ -1404,19 +1591,22 @@ app.post('/api/download-links', (req, res) => {
       l.password || null,
       l.includePasswordInUrl ? 1 : 0,
       l.expiresAt || null,
-      l.downloadsCount || 0,
+      0,
       0,
       null,
       l.createdAt
     ]
   )
-  res.json({ ...l, isRevoked: false, revokedAt: null })
+  res.json({ ...l, userId: ownerId, downloadsCount: 0, isRevoked: false, revokedAt: null })
 })
 
-app.patch('/api/download-links/:id', (req, res) => {
+app.patch('/api/download-links/:id', requireAuth, (req, res) => {
   const { id } = req.params
   const existing = queryOne('SELECT * FROM download_links WHERE id = ?', [id])
   if (!existing) return res.status(404).json({ error: 'Enlace no encontrado' })
+  if (req.authUser.role !== 'admin' && existing.user_id !== req.authUser.id) {
+    return res.status(403).json({ error: 'No tienes permiso para modificar este enlace.' })
+  }
   if (existing.is_revoked) {
     return res.status(410).json({ error: 'Este enlace ha sido revocado.', isRevoked: true })
   }
@@ -1433,7 +1623,7 @@ app.patch('/api/download-links/:id', (req, res) => {
     }
   }
 
-  const mapped = { ...mapLink(existing), ...req.body }
+  const mapped = { ...mapLink(existing), ...req.body, userId: existing.user_id }
   runStatement(
     `UPDATE download_links SET downloads_count = ? WHERE id = ?`,
     [mapped.downloadsCount || 0, id]
@@ -1451,6 +1641,13 @@ app.post('/api/download-links/:id/record-download', (req, res) => {
   if (link.expires_at && new Date(link.expires_at) < new Date()) {
     return res.status(410).json({ error: 'Este enlace de descarga ha expirado.', isExpired: true })
   }
+  if (link.password) {
+    const sessionUser = resolveSessionFromRequest(req).user
+    const isOwnerOrAdmin = sessionUser && (sessionUser.role === 'admin' || sessionUser.id === link.user_id)
+    if (!isOwnerOrAdmin && String(req.body?.password || '').trim() !== link.password) {
+      return res.status(403).json({ error: 'Contraseña requerida para descargar mediante este enlace.' })
+    }
+  }
 
   const fileId = link.target_type === 'file'
     ? link.target_id
@@ -1465,7 +1662,7 @@ app.post('/api/download-links/:id/record-download', (req, res) => {
     [fileId, link.user_id]
   )
   if (!file || (link.target_type === 'file' && file.id !== link.target_id) ||
-      (link.target_type === 'folder' && file.folder_id !== link.target_id)) {
+    (link.target_type === 'folder' && file.folder_id !== link.target_id)) {
     return res.status(404).json({ error: 'El archivo no está disponible mediante este enlace.' })
   }
   if (file.is_restricted) {
@@ -1489,10 +1686,13 @@ app.post('/api/download-links/:id/record-download', (req, res) => {
   })
 })
 
-app.patch('/api/download-links/:id/revoke', (req, res) => {
+app.patch('/api/download-links/:id/revoke', requireAuth, (req, res) => {
   const { id } = req.params
   const existing = queryOne('SELECT * FROM download_links WHERE id = ?', [id])
   if (!existing) return res.status(404).json({ error: 'Enlace no encontrado' })
+  if (req.authUser.role !== 'admin' && existing.user_id !== req.authUser.id) {
+    return res.status(403).json({ error: 'No tienes permiso para revocar este enlace.' })
+  }
 
   const revokedAt = existing.revoked_at || new Date().toISOString()
   runStatement(
@@ -1505,16 +1705,19 @@ app.patch('/api/download-links/:id/revoke', (req, res) => {
   })
 })
 
-app.delete('/api/download-links/:id', (req, res) => {
+app.delete('/api/download-links/:id', requireAuth, (req, res) => {
   const { id } = req.params
+  const existing = queryOne('SELECT * FROM download_links WHERE id = ?', [id])
+  if (!existing) return res.json({ revoked: true, link: null })
+  if (req.authUser.role !== 'admin' && existing.user_id !== req.authUser.id) {
+    return res.status(403).json({ error: 'No tienes permiso para eliminar este enlace.' })
+  }
+
   if (isTruthyFlag(req.query.permanent)) {
     runStatement('DELETE FROM download_links WHERE id = ?', [id])
     return res.json({ deleted: true })
   }
 
-  const existing = queryOne('SELECT * FROM download_links WHERE id = ?', [id])
-  if (!existing) return res.json({ revoked: true, link: null })
-
   const revokedAt = existing.revoked_at || new Date().toISOString()
   runStatement(
     'UPDATE download_links SET is_revoked = 1, revoked_at = ? WHERE id = ?',
@@ -1526,30 +1729,40 @@ app.delete('/api/download-links/:id', (req, res) => {
   })
 })
 
-app.delete('/api/download-links/by-target/:targetId', (req, res) => {
+app.delete('/api/download-links/by-target/:targetId', requireAuth, (req, res) => {
+  const targetId = req.params.targetId
+  if (req.authUser.role !== 'admin') {
+    const ownerCheck =
+      queryOne('SELECT user_id FROM files WHERE id = ?', [targetId]) ||
+      queryOne('SELECT user_id FROM folders WHERE id = ?', [targetId]) ||
+      queryOne('SELECT user_id FROM download_links WHERE target_id = ? LIMIT 1', [targetId])
+    if (ownerCheck && ownerCheck.user_id !== req.authUser.id) {
+      return res.status(403).json({ error: 'No tienes permiso para modificar los enlaces de este recurso.' })
+    }
+  }
   if (isTruthyFlag(req.query.permanent)) {
-    runStatement('DELETE FROM download_links WHERE target_id = ?', [req.params.targetId])
+    runStatement('DELETE FROM download_links WHERE target_id = ?', [targetId])
     return res.json({ deleted: true })
   }
   const revokedAt = new Date().toISOString()
   runStatement(
     'UPDATE download_links SET is_revoked = 1, revoked_at = ? WHERE target_id = ? AND is_revoked = 0',
-    [revokedAt, req.params.targetId]
+    [revokedAt, targetId]
   )
   res.json({ revoked: true })
 })
 
-app.get('/api/chat-messages', (req, res) => {
-  const userId = String(req.query.userId || '').trim()
+app.get('/api/chat-messages', requireAuth, (req, res) => {
+  const isAdmin = req.authUser.role === 'admin'
+  const userId = isAdmin ? String(req.query.userId || '').trim() : req.authUser.id
   const withUserId = String(req.query.withUserId || '').trim()
 
-  // Sin filtros: vista de moderación del administrador (todos los mensajes)
-  if (!userId && !withUserId) {
+  if (isAdmin && !userId && !withUserId) {
     const rows = queryAll('SELECT * FROM chat_messages ORDER BY created_at ASC')
     return res.json(rows.map(mapMessage))
   }
 
-  const requester = userId ? queryOne('SELECT id, role FROM users WHERE id = ?', [userId]) : null
+  const requester = userId ? queryOne('SELECT id, role FROM users WHERE id = ?', [userId]) : req.authUser
   if (userId && !requester) {
     return res.status(404).json({ error: 'Usuario no encontrado.' })
   }
@@ -1572,7 +1785,7 @@ app.get('/api/chat-messages', (req, res) => {
 
   // El historial entre usuarios no administradores se oculta si alguno está bloqueado.
   // El administrador conserva acceso completo.
-  if (!requester || requester.role !== 'admin') {
+  if (!isAdmin) {
     const userInfo = new Map(
       queryAll('SELECT id, role, is_blocked FROM users').map(u => [u.id, u])
     )
@@ -1588,9 +1801,12 @@ app.get('/api/chat-messages', (req, res) => {
   res.json(rows.map(mapMessage))
 })
 
-app.post('/api/chat-messages', (req, res) => {
+app.post('/api/chat-messages', requireAuth, (req, res) => {
   const { id, senderId, recipientId, text, createdAt } = req.body || {}
-  const cleanSenderId = String(senderId || '').trim()
+  const cleanSenderId = req.authUser.id
+  if (senderId && String(senderId).trim() !== cleanSenderId) {
+    return res.status(403).json({ error: 'No puedes enviar mensajes en nombre de otro usuario.' })
+  }
   const cleanRecipientId = String(recipientId || '').trim()
   const cleanText = String(text || '').trim()
 
@@ -1634,7 +1850,7 @@ app.post('/api/chat-messages', (req, res) => {
   res.json(mapMessage(queryOne('SELECT * FROM chat_messages WHERE id = ?', [messageId])))
 })
 
-app.patch('/api/chat-messages/:id', (req, res) => {
+app.patch('/api/chat-messages/:id', requireAuth, requireAdmin, (req, res) => {
   const { id } = req.params
   const existing = queryOne('SELECT * FROM chat_messages WHERE id = ?', [id])
   if (!existing) return res.status(404).json({ error: 'Mensaje no encontrado' })
@@ -1647,7 +1863,7 @@ app.patch('/api/chat-messages/:id', (req, res) => {
   res.json(mapped)
 })
 
-app.delete('/api/chat-messages/:id', (req, res) => {
+app.delete('/api/chat-messages/:id', requireAuth, requireAdmin, (req, res) => {
   if (isTruthyFlag(req.query.permanent)) {
     runStatement('DELETE FROM chat_messages WHERE id = ?', [req.params.id])
     return res.json({ deleted: true })
@@ -1662,17 +1878,19 @@ app.delete('/api/chat-messages/:id', (req, res) => {
   })
 })
 
-app.get('/api/emails', (req, res) => {
-  const rows = queryAll('SELECT * FROM emails ORDER BY sent_at DESC')
+app.get('/api/emails', requireAuth, (req, res) => {
+  const rows = req.authUser.role === 'admin'
+    ? queryAll('SELECT * FROM emails ORDER BY sent_at DESC')
+    : queryAll('SELECT * FROM emails WHERE LOWER(to_email) = LOWER(?) ORDER BY sent_at DESC', [req.authUser.email])
   res.json(rows.map(mapEmail))
 })
 
-app.post('/api/send-email', async (req, res) => {
+app.post('/api/send-email', requireAuth, requireAdmin, async (req, res) => {
   const record = await dispatchAndStoreEmail(req.body)
   res.json(record)
 })
 
-app.post('/api/emails', (req, res) => {
+app.post('/api/emails', requireAuth, requireAdmin, (req, res) => {
   const e = req.body
   runStatement(
     `INSERT INTO emails (id, to_email, from_email, subject, type, body, token, action_url, delivery_status, delivery_note, is_read, sent_at)
@@ -1695,33 +1913,51 @@ app.post('/api/emails', (req, res) => {
   res.json(e)
 })
 
-app.patch('/api/emails/:id', (req, res) => {
+app.patch('/api/emails/:id', requireAuth, (req, res) => {
   const { id } = req.params
   const existing = queryOne('SELECT * FROM emails WHERE id = ?', [id])
   if (!existing) return res.status(404).json({ error: 'Correo no encontrado' })
+  if (
+    req.authUser.role !== 'admin' &&
+    String(existing.to_email || '').toLowerCase() !== String(req.authUser.email || '').toLowerCase()
+  ) {
+    return res.status(403).json({ error: 'No tienes permiso para acceder a este correo.' })
+  }
 
   const mapped = { ...mapEmail(existing), ...req.body }
   runStatement('UPDATE emails SET is_read = ? WHERE id = ?', [mapped.isRead ? 1 : 0, id])
   res.json(mapped)
 })
 
-app.delete('/api/emails/:id', (req, res) => {
+app.delete('/api/emails/:id', requireAuth, (req, res) => {
+  const existing = queryOne('SELECT * FROM emails WHERE id = ?', [req.params.id])
+  if (
+    existing &&
+    req.authUser.role !== 'admin' &&
+    String(existing.to_email || '').toLowerCase() !== String(req.authUser.email || '').toLowerCase()
+  ) {
+    return res.status(403).json({ error: 'No tienes permiso para eliminar este correo.' })
+  }
   runStatement('DELETE FROM emails WHERE id = ?', [req.params.id])
   res.json({ deleted: true })
 })
 
-app.delete('/api/emails', (req, res) => {
-  runStatement('DELETE FROM emails')
+app.delete('/api/emails', requireAuth, (req, res) => {
+  if (req.authUser.role === 'admin') {
+    runStatement('DELETE FROM emails')
+  } else {
+    runStatement('DELETE FROM emails WHERE LOWER(to_email) = LOWER(?)', [req.authUser.email])
+  }
   saveDatabase()
   res.json({ cleared: true })
 })
 
-app.get('/api/email-config', (req, res) => {
+app.get('/api/email-config', requireAuth, requireAdmin, (req, res) => {
   const row = queryOne('SELECT value FROM settings WHERE key = ?', ['email_service_config'])
   res.json(row ? JSON.parse(row.value) : { serviceId: '', templateId: '', publicKey: '' })
 })
 
-app.put('/api/email-config', (req, res) => {
+app.put('/api/email-config', requireAuth, requireAdmin, (req, res) => {
   runStatement(
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
     ['email_service_config', JSON.stringify(req.body)]
@@ -1730,9 +1966,25 @@ app.put('/api/email-config', (req, res) => {
 })
 
 app.get('/api/proxy-download', async (req, res) => {
-  const { url, filename } = req.query
+  const { url, filename, shareToken, pwd } = req.query
   if (!url || typeof url !== 'string' || (!url.startsWith('http://') && !url.startsWith('https://'))) {
     return res.status(400).json({ error: 'URL inválida para descarga' })
+  }
+
+  const sessionUser = resolveSessionFromRequest(req).user
+  if (!sessionUser) {
+    if (!shareToken) {
+      return res.status(401).json({ error: 'No autorizado. Debes iniciar sesión o usar un enlace compartido válido.' })
+    }
+    const shareResult = buildPublicSharePayload(String(shareToken), String(pwd || ''), true)
+    if (shareResult.status !== 200 || shareResult.body?.locked) {
+      return res.status(403).json({ error: 'Enlace compartido inválido o no desbloqueado.' })
+    }
+    const allowedFiles = shareResult.body.file ? [shareResult.body.file] : (shareResult.body.folderFiles || [])
+    const matching = allowedFiles.find(f => f && !f.isRestricted && f.url === url)
+    if (!matching) {
+      return res.status(403).json({ error: 'El recurso solicitado no está disponible para descarga pública.' })
+    }
   }
 
   try {

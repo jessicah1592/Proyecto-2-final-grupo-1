@@ -89,37 +89,37 @@ export const StatsDashboard = ({ onOpenUpgrade }) => {
   const categories = [
     {
       label: 'Imágenes',
-      icon: <FileImage className="w-5 h-5 text-rose-500" />,
-      color: 'bg-rose-500',
+      icon: <FileImage className="w-5 h-5 text-rose-600" />,
+      color: 'bg-rose-600',
       bgColor: 'bg-rose-50',
       ...categoryStats(['image'])
     },
     {
       label: 'Videos',
-      icon: <FileVideo className="w-5 h-5 text-indigo-500" />,
+      icon: <FileVideo className="w-5 h-5 text-indigo-600" />,
       color: 'bg-indigo-600',
       bgColor: 'bg-indigo-50',
       ...categoryStats(['video'])
     },
     {
       label: 'Audios',
-      icon: <FileAudio className="w-5 h-5 text-purple-500" />,
-      color: 'bg-purple-600',
-      bgColor: 'bg-purple-50',
+      icon: <FileAudio className="w-5 h-5 text-teal-700" />,
+      color: 'bg-teal-600',
+      bgColor: 'bg-teal-50',
       ...categoryStats(['audio'])
     },
     {
       label: 'Documentos & PDF',
-      icon: <FileText className="w-5 h-5 text-blue-500" />,
-      color: 'bg-blue-600',
-      bgColor: 'bg-blue-50',
+      icon: <FileText className="w-5 h-5 text-sky-700" />,
+      color: 'bg-sky-700',
+      bgColor: 'bg-sky-50',
       ...categoryStats(['pdf', 'document-text', 'code', 'document-office'])
     },
     {
       label: 'Otros Archivos',
-      icon: <Layers className="w-5 h-5 text-slate-500" />,
+      icon: <Layers className="w-5 h-5 text-slate-600" />,
       color: 'bg-slate-500',
-      bgColor: 'bg-slate-50',
+      bgColor: 'bg-slate-100',
       ...categoryStats(['archive', 'other'])
     }
   ]
@@ -235,7 +235,7 @@ export const StatsDashboard = ({ onOpenUpgrade }) => {
           ))}
           <button
             onClick={onOpenUpgrade}
-            className="flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-md shadow-indigo-200 transition-transform hover:scale-105"
+            className="flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-bold text-white shadow-sm transition-colors"
           >
             <span>Ampliar Plan</span>
             <ArrowUpRight className="w-4 h-4" />
@@ -309,9 +309,9 @@ export const StatsDashboard = ({ onOpenUpgrade }) => {
         </div>
 
         <div className="space-y-1 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between text-slate-400">
+          <div className="flex items-center justify-between text-slate-500">
             <span className="text-xs font-semibold">Descargas Compartidas</span>
-            <Download className="h-4 w-4 text-purple-500" />
+            <Download className="h-4 w-4 text-indigo-600" />
           </div>
           <p className="text-2xl font-bold text-slate-800">{currentStats.totalDownloads}</p>
           <p className="text-[11px] text-slate-400">Procesadas por enlaces</p>
@@ -381,7 +381,7 @@ export const StatsDashboard = ({ onOpenUpgrade }) => {
                     cx="64"
                     cy="64"
                     r="52"
-                    stroke={percentUsed > 100 ? '#e11d48' : '#4f46e5'}
+                    stroke={percentUsed > 100 ? '#e11d48' : '#1e3a5f'}
                     strokeWidth="12"
                     strokeDasharray={326.7}
                     strokeDashoffset={326.7 - (326.7 * chartPercent) / 100}
@@ -444,7 +444,7 @@ export const StatsDashboard = ({ onOpenUpgrade }) => {
                       <p className="text-[11px] text-slate-400">{formatBytes(file.size)}</p>
                     </div>
                   </div>
-                  <span className="shrink-0 rounded-full bg-purple-50 px-2.5 py-1 text-xs font-bold text-purple-700">
+                  <span className="shrink-0 rounded-full bg-indigo-50 border border-indigo-200/80 px-2.5 py-1 text-xs font-bold text-indigo-700">
                     {file.downloads} descargas
                   </span>
                 </li>

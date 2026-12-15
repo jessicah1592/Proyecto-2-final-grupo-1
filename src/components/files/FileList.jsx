@@ -30,10 +30,14 @@ export const FileList = ({
     currentFolderId,
     setCurrentFolderId,
     searchQuery,
+    setSearchQuery,
     fileTypeFilter,
+    setFileTypeFilter,
     viewMode,
     getUserStorageUsed
   } = useFiles()
+
+  const hasActiveFilter = Boolean(searchQuery.trim() || fileTypeFilter !== 'all')
 
   const [isDragOverArea, setIsDragOverArea] = useState(false)
 
@@ -82,33 +86,72 @@ export const FileList = ({
         isUploadDisabled={isOverQuota}
       />
 
+      {hasActiveFilter && (
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-indigo-50/70 border border-indigo-200/80 rounded-xl px-4 py-2.5 text-xs text-slate-700">
+          <span>
+            Filtro activo:{' '}
+            {searchQuery.trim() ? <strong className="text-indigo-800">"{searchQuery.trim()}"</strong> : null}
+            {searchQuery.trim() && fileTypeFilter !== 'all' ? ' · ' : null}
+            {fileTypeFilter !== 'all' ? <strong className="text-indigo-800 uppercase">{fileTypeFilter}</strong> : null}
+            {' '}({currentSubfolders.length + currentFiles.length} resultado(s))
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setSearchQuery('')
+              setFileTypeFilter('all')
+            }}
+            className="font-semibold text-indigo-700 hover:underline"
+          >
+            Restablecer filtros
+          </button>
+        </div>
+      )}
+
       {isEmpty ? (
-        <div className="bg-white rounded-3xl p-12 text-center border-2 border-dashed border-slate-200 max-w-lg mx-auto my-12 shadow-sm">
-          <div className="w-16 h-16 rounded-2xl bg-indigo-50 text-indigo-500 flex items-center justify-center mx-auto mb-4">
-            <FolderIcon className="w-8 h-8" />
+        <div className="bg-white rounded-2xl p-10 sm:p-12 text-center border border-slate-200 max-w-lg mx-auto my-8 shadow-sm">
+          <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-600 border border-indigo-100 flex items-center justify-center mx-auto mb-4">
+            {hasActiveFilter ? <Search className="w-7 h-7" /> : <FolderIcon className="w-7 h-7" />}
           </div>
-          <h3 className="text-base font-bold text-slate-800">Esta carpeta está vacía</h3>
-          <p className="text-xs text-slate-400 mt-1 max-w-xs mx-auto mb-6">
-            Comienza subiendo tus archivos o crea subcarpetas para organizar tu información de forma segura.
+          <h3 className="text-base font-bold text-slate-900">
+            {hasActiveFilter ? 'Sin coincidencias encontradas' : 'Esta carpeta está vacía'}
+          </h3>
+          <p className="text-xs text-slate-500 mt-1.5 max-w-xs mx-auto mb-6 leading-relaxed">
+            {hasActiveFilter
+              ? 'No hay archivos o carpetas que coincidan con tu búsqueda o filtro actual.'
+              : 'Comienza subiendo archivos o creando subcarpetas para organizar tus documentos.'}
           </p>
-          <div className="flex items-center justify-center gap-3">
+          {hasActiveFilter ? (
             <button
-              onClick={onNewFolder}
-              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-colors"
+              type="button"
+              onClick={() => {
+                setSearchQuery('')
+                setFileTypeFilter('all')
+              }}
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-sm transition-colors"
             >
-              <FolderPlus className="w-4 h-4 text-slate-500" />
-              <span>Nueva Carpeta</span>
+              Ver todos los archivos
             </button>
-            <button
-              onClick={onUpload}
-              disabled={isOverQuota}
-              title={isOverQuota ? 'Libera espacio antes de subir nuevos archivos.' : 'Subir archivo'}
-              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-bold text-xs rounded-xl shadow-md shadow-indigo-200 flex items-center gap-1.5 transition-colors"
-            >
-              <UploadCloud className="w-4 h-4" />
-              <span>Subir Archivo</span>
-            </button>
-          </div>
+          ) : (
+            <div className="flex items-center justify-center gap-3">
+              <button
+                onClick={onNewFolder}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl flex items-center gap-1.5 transition-colors"
+              >
+                <FolderPlus className="w-4 h-4 text-slate-500" />
+                <span>Nueva Carpeta</span>
+              </button>
+              <button
+                onClick={onUpload}
+                disabled={isOverQuota}
+                title={isOverQuota ? 'Libera espacio antes de subir nuevos archivos.' : 'Subir archivo'}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-semibold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-colors"
+              >
+                <UploadCloud className="w-4 h-4" />
+                <span>Subir Archivo</span>
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="space-y-8">

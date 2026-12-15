@@ -135,7 +135,7 @@ export const EmailNotificationDrawer = ({ onConfirmToken, onResetToken }) => {
               </button>
 
               <div className="bg-slate-50 border border-slate-200 rounded-2xl overflow-hidden shadow-sm space-y-4">
-                <div className="bg-gradient-to-r from-indigo-600 to-indigo-700 px-5 py-3 text-white flex items-center justify-between">
+                <div className="bg-gradient-to-r from-slate-900 to-indigo-700 px-5 py-3 text-white flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <ShieldCheck className="w-5 h-5 text-indigo-200" />
                     <span className="font-bold text-sm">CloudBox Gmail Mail</span>

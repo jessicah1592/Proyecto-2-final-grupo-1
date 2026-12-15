@@ -19,27 +19,22 @@ import {
 } from 'lucide-react'
 import logo from '../../logo.png'
 import { formatBytes, formatDate, downloadBlob, stopMediaElement } from '../../utils/helpers'
+import { apiRequest } from '../../utils/api'
 
 export const PublicShareView = ({
   token,
   urlPassword,
-  downloadLinks,
-  files,
-  folders,
-  users,
   onRecordDownload,
   onClose
 }) => {
-  const link = downloadLinks.find(l => l.token === token)
+  const [shareData, setShareData] = useState(null)
+  const [loadError, setLoadError] = useState(null)
+  const [isLoading, setIsLoading] = useState(true)
   const [passwordInput, setPasswordInput] = useState(urlPassword || '')
-  const [isUnlocked, setIsUnlocked] = useState(() => {
-    if (!link) return false
-    if (!link.password) return true
-    if (urlPassword && urlPassword === link.password) return true
-    return false
-  })
+  const [activePassword, setActivePassword] = useState(urlPassword || '')
+  const [isUnlocked, setIsUnlocked] = useState(false)
   const [passwordError, setPasswordError] = useState('')
-  const [previewingFile, setPreviewingFile] = useState(null)
+  const [isUnlocking, setIsUnlocking] = useState(false)
   const mediaRef = useRef(null)
 
   const handleClose = useCallback(() => {
@@ -47,9 +42,46 @@ export const PublicShareView = ({
     onClose()
   }, [onClose])
 
+  useEffect(() => {
+    let active = true
+    setIsLoading(true)
+    setLoadError(null)
+    setShareData(null)
+    setIsUnlocked(false)
+
+    const query = urlPassword ? `?pwd=${encodeURIComponent(urlPassword)}` : ''
+    apiRequest(`/public/share/${encodeURIComponent(token)}${query}`)
+      .then(data => {
+        if (!active) return
+        setShareData(data)
+        if (!data.locked) {
+          setIsUnlocked(true)
+          setActivePassword(urlPassword || '')
+        }
+      })
+      .catch(err => {
+        if (!active) return
+        setLoadError({
+          status: err.status || 404,
+          message: err.message,
+          isRevoked: Boolean(err.data?.isRevoked),
+          isExpired: Boolean(err.data?.isExpired),
+          expiresAt: err.data?.expiresAt || null
+        })
+      })
+      .finally(() => {
+        if (active) setIsLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [token, urlPassword])
+
+  const link = shareData?.link || null
   const isFolder = link?.targetType === 'folder'
-  const folder = isFolder ? folders.find(f => f.id === link.targetId) : null
-  const file = !isFolder && link ? files.find(f => f.id === link.targetId) : null
+  const folder = shareData?.folder || null
+  const file = shareData?.file || null
 
   useEffect(() => {
     const currentMedia = mediaRef.current
@@ -58,37 +90,23 @@ export const PublicShareView = ({
     }
   }, [isUnlocked, file?.id])
 
-  if (!link || link.isRevoked) {
+  if (isLoading) {
     return (
-      <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
-        <div className="bg-white rounded-3xl p-8 max-w-md w-full text-center shadow-xl border border-slate-200">
-          <AlertCircle className="w-16 h-16 text-rose-500 mx-auto mb-3" />
-          <h2 className="text-xl font-bold text-slate-800">
-            {link?.isRevoked ? 'Enlace Revocado' : 'Enlace no encontrado'}
-          </h2>
-          <p className="text-xs text-slate-500 mt-2">
-            El enlace de descarga que intentas abrir ha sido revocado o ya no existe.
-          </p>
-          <button
-            onClick={onClose}
-            className="mt-6 px-6 py-2.5 bg-indigo-600 text-white rounded-xl font-bold text-xs shadow-md"
-          >
-            Volver a CloudBox
-          </button>
-        </div>
+      <div className="min-h-screen bg-slate-100 flex flex-col items-center justify-center gap-3 text-slate-600 p-4">
+        <div className="w-10 h-10 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" />
+        <p className="text-xs font-semibold">Cargando enlace compartido...</p>
       </div>
     )
   }
 
-  const isExpired = link.expiresAt && new Date(link.expiresAt) < new Date()
-  if (isExpired) {
+  if (loadError?.isExpired) {
     return (
       <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
         <div className="bg-white rounded-3xl p-8 max-w-md w-full text-center shadow-xl border border-slate-200">
           <Calendar className="w-16 h-16 text-amber-500 mx-auto mb-3" />
           <h2 className="text-xl font-bold text-slate-800">Enlace Expirado</h2>
           <p className="text-xs text-slate-500 mt-2">
-            Este enlace de descarga expiró el {formatDate(link.expiresAt)}. Solicita un nuevo enlace al propietario.
+            Este enlace de descarga expiró {loadError.expiresAt ? `el ${formatDate(loadError.expiresAt)}` : ''}. Solicita un nuevo enlace al propietario.
           </p>
           <button
             onClick={onClose}
@@ -101,13 +119,44 @@ export const PublicShareView = ({
     )
   }
 
-  const handlePasswordSubmit = (e) => {
+  if (loadError || !link) {
+    return (
+      <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
+        <div className="bg-white rounded-3xl p-8 max-w-md w-full text-center shadow-xl border border-slate-200">
+          <AlertCircle className="w-16 h-16 text-rose-500 mx-auto mb-3" />
+          <h2 className="text-xl font-bold text-slate-800">
+            {loadError?.isRevoked ? 'Enlace Revocado' : 'Enlace no encontrado'}
+          </h2>
+          <p className="text-xs text-slate-500 mt-2">
+            {loadError?.message || 'El enlace de descarga que intentas abrir ha sido revocado o ya no existe.'}
+          </p>
+          <button
+            onClick={onClose}
+            className="mt-6 px-6 py-2.5 bg-indigo-600 text-white rounded-xl font-bold text-xs shadow-md"
+          >
+            Volver a CloudBox
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  const handlePasswordSubmit = async (e) => {
     e.preventDefault()
     setPasswordError('')
-    if (passwordInput.trim() === link.password) {
+    setIsUnlocking(true)
+    try {
+      const unlocked = await apiRequest(`/public/share/${encodeURIComponent(token)}/unlock`, {
+        method: 'POST',
+        body: JSON.stringify({ password: passwordInput.trim() })
+      })
+      setShareData(unlocked)
+      setActivePassword(passwordInput.trim())
       setIsUnlocked(true)
-    } else {
-      setPasswordError('Contraseña incorrecta. Por favor intenta de nuevo.')
+    } catch (err) {
+      setPasswordError(err.message || 'Contraseña incorrecta. Por favor intenta de nuevo.')
+    } finally {
+      setIsUnlocking(false)
     }
   }
 
@@ -148,9 +197,10 @@ export const PublicShareView = ({
 
             <button
               type="submit"
-              className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-sm shadow-md shadow-indigo-200 flex items-center justify-center gap-2"
+              disabled={isUnlocking}
+              className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white rounded-xl font-bold text-sm shadow-md shadow-indigo-200 flex items-center justify-center gap-2"
             >
-              <span>Desbloquear y Ver Contenido</span>
+              <span>{isUnlocking ? 'Verificando...' : 'Desbloquear y Ver Contenido'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
@@ -159,18 +209,27 @@ export const PublicShareView = ({
     )
   }
 
-  const folderFiles = isFolder ? files.filter(f => f.folderId === folder?.id && !f.isDeleted) : []
+  const folderFiles = isFolder ? (shareData?.folderFiles || []) : []
   const downloadableFolderFiles = folderFiles.filter(f => !f.isRestricted)
   const restrictedFolderFiles = folderFiles.filter(f => f.isRestricted)
-  const owner = users.find(u => u.id === link.userId)
+  const ownerName = shareData?.ownerName || 'Usuario'
   const restrictedReasonOf = (target) => target?.restrictionReason || 'Contenido sujeto a moderación.'
 
   const handleDownloadSingle = (targetFile) => {
     if (targetFile?.isRestricted) return
-    onRecordDownload(link.id, targetFile.id).catch(error => {
-      alert(error.message || 'No se pudo registrar esta descarga en las estadísticas.')
+    onRecordDownload(link.id, targetFile.id, activePassword)
+      .then(result => {
+        if (result?.downloadsCount !== undefined) {
+          setShareData(prev => prev ? { ...prev, link: { ...prev.link, downloadsCount: result.downloadsCount } } : prev)
+        }
+      })
+      .catch(error => {
+        alert(error.message || 'No se pudo registrar esta descarga en las estadísticas.')
+      })
+    downloadBlob(targetFile.url || targetFile.content, targetFile.name, targetFile.mimeType, {
+      shareToken: token,
+      pwd: activePassword
     })
-    downloadBlob(targetFile.url || targetFile.content, targetFile.name, targetFile.mimeType)
   }
 
   const handleDownloadAllFolder = () => {
@@ -209,7 +268,7 @@ export const PublicShareView = ({
                   {isFolder ? folder?.name : file?.name}
                 </h1>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Compartido por <span className="font-semibold text-slate-600">{owner?.name || 'Usuario'}</span> • {formatDate(link.createdAt)}
+                  Compartido por <span className="font-semibold text-slate-600">{ownerName}</span> • {formatDate(link.createdAt)}
                 </p>
               </div>
             </div>

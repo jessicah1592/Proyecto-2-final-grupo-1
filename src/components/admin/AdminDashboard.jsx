@@ -101,21 +101,21 @@ export const AdminDashboard = ({ onPreviewFile }) => {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center">
-            <ShieldAlert className="w-6 h-6" />
+          <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-sm">
+            <ShieldAlert className="w-5 h-5" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold text-slate-800">Panel de Control de Administración</h1>
-              <span className="text-[10px] bg-rose-600 text-white uppercase font-bold px-2 py-0.5 rounded">
-                Super Admin
+              <h1 className="text-xl font-bold text-slate-900">Panel de Control de Administración</h1>
+              <span className="text-[10px] bg-slate-900 text-white uppercase tracking-wider font-bold px-2 py-0.5 rounded">
+                Administrador
               </span>
             </div>
             <p className="text-xs text-slate-500">Moderación de contenido, auditoría de archivos y control de usuarios</p>
           </div>
         </div>
 
-        <div className="flex bg-slate-100 p-1 rounded-xl text-xs font-semibold self-start sm:self-auto">
+        <div className="flex flex-wrap bg-slate-100 border border-slate-200/80 p-1 rounded-xl text-xs font-semibold self-start sm:self-auto">
           <button
             onClick={() => setActiveTab('users')}
             className={`px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 ${

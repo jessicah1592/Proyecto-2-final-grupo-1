@@ -10,7 +10,7 @@ const SESSION_BLOCKED_NOTICE =
 const SESSION_POLL_INTERVAL_MS = 5000
 
 export const AuthProvider = ({ children }) => {
-  const { addEmailRecord, refreshEmails } = useEmail()
+  const { addEmailRecord, refreshEmails, loadEmails, clearLocalEmails } = useEmail()
 
   const [users, setUsers] = useState([])
   const [currentUser, setCurrentUser] = useState(null)
@@ -26,16 +26,11 @@ export const AuthProvider = ({ children }) => {
 
   const clearSessionClosedNotice = () => setSessionClosedNotice(null)
 
-  const persistSession = (userId) => {
-    apiRequest('/session', {
-      method: 'PUT',
-      body: JSON.stringify({ currentUserId: userId || null })
-    }).catch(() => {})
-  }
-
   const forceCloseBlockedSession = (message = SESSION_BLOCKED_NOTICE) => {
     setCurrentUser(null)
-    persistSession(null)
+    setUsers([])
+    clearLocalEmails()
+    apiRequest('/auth/logout', { method: 'POST' }).catch(() => {})
     setSessionClosedNotice(message)
   }
 
@@ -43,22 +38,21 @@ export const AuthProvider = ({ children }) => {
     let isMounted = true
     const loadAuthData = async () => {
       try {
-        const [dbUsers, session] = await Promise.all([
-          apiRequest('/users'),
-          apiRequest('/session')
-        ])
-        if (isMounted) {
+        const session = await apiRequest('/session')
+        if (!isMounted) return
+        if (session?.sessionClosedReason === 'account_blocked' || session?.sessionClosedReason === 'session_invalidated') {
+          setCurrentUser(null)
+          setUsers([])
+          setSessionClosedNotice(session.message || SESSION_BLOCKED_NOTICE)
+        } else if (session?.currentUserId) {
+          const [dbUsers] = await Promise.all([apiRequest('/users'), loadEmails()])
+          if (!isMounted) return
           setUsers(dbUsers)
-          if (session?.sessionClosedReason === 'account_blocked' || session?.sessionClosedReason === 'session_invalidated') {
-            setCurrentUser(null)
-            setSessionClosedNotice(session.message || SESSION_BLOCKED_NOTICE)
-          } else if (session?.currentUserId) {
-            const found = dbUsers.find(u => u.id === session.currentUserId)
-            if (found?.isBlocked) {
-              forceCloseBlockedSession()
-            } else {
-              setCurrentUser(found || null)
-            }
+          const found = dbUsers.find(u => u.id === session.currentUserId)
+          if (found?.isBlocked) {
+            forceCloseBlockedSession()
+          } else {
+            setCurrentUser(found || null)
           }
         }
       } catch (e) {
@@ -164,7 +158,8 @@ export const AuthProvider = ({ children }) => {
         method: 'POST',
         body: JSON.stringify({ email, password })
       })
-      setUsers(prev => prev.map(u => u.id === data.user.id ? data.user : u))
+      const [dbUsers] = await Promise.all([apiRequest('/users'), loadEmails()])
+      setUsers(dbUsers.length ? dbUsers : [data.user])
       setCurrentUser(data.user)
       setSessionClosedNotice(null)
       return data.user
@@ -181,6 +176,8 @@ export const AuthProvider = ({ children }) => {
 
   const logout = () => {
     setCurrentUser(null)
+    setUsers([])
+    clearLocalEmails()
     apiRequest('/auth/logout', { method: 'POST' }).catch(() => {})
   }
 
@@ -273,27 +270,6 @@ export const AuthProvider = ({ children }) => {
     persistUserUpdate(userId, { plan: planId, storageLimit: newLimit })
   }
 
-  const switchAccountQuick = async (userId) => {
-    const target = users.find(u => u.id === userId)
-    if (!target) return
-    if (target.isBlocked) {
-      setSessionClosedNotice('Esta cuenta está bloqueada. Contacta al soporte técnico para recibir ayuda.')
-      return
-    }
-    try {
-      await apiRequest('/session', {
-        method: 'PUT',
-        body: JSON.stringify({ currentUserId: target.id })
-      })
-      setCurrentUser(target)
-      setSessionClosedNotice(null)
-    } catch (err) {
-      if (err.data?.isBlocked) {
-        setSessionClosedNotice(err.message)
-      }
-    }
-  }
-
   return (
     <AuthContext.Provider
       value={{
@@ -319,8 +295,7 @@ export const AuthProvider = ({ children }) => {
         upgradeUserPlan,
         adminToggleBlockUser,
         adminResetUserPassword,
-        adminUpdateUserPlan,
-        switchAccountQuick
+        adminUpdateUserPlan
       }}
     >
       {children}

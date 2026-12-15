@@ -4,7 +4,11 @@
 
 @layer base {
   body {
-    @apply bg-slate-50 text-slate-800 antialiased font-sans selection:bg-indigo-600 selection:text-white;
+    @apply bg-[#f4f6f9] text-slate-800 antialiased font-sans selection:bg-indigo-600 selection:text-white;
+  }
+
+  button:not(:disabled) {
+    @apply cursor-pointer;
   }
 }
 
@@ -14,12 +18,12 @@
 }
 
 ::-webkit-scrollbar-track {
-  background: #f1f5f9;
+  background: #edf1f5;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 4px;
+  background: #c5ced9;
+  border-radius: 6px;
 }
 
 ::-webkit-scrollbar-thumb:hover {

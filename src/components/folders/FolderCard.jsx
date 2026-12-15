@@ -38,8 +38,9 @@ export const FolderCard = ({ folder, onOpen, onEdit, onShare }) => {
             <h3 className="font-bold text-slate-800 text-sm group-hover:text-indigo-600 transition-colors line-clamp-1 max-w-[140px] sm:max-w-[180px]">
               {folder.name}
             </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              {filesCount} archivos {subfoldersCount > 0 ? `• ${subfoldersCount} carpetas` : ''}
+            <p className="text-xs text-slate-500 mt-0.5">
+              {filesCount} {filesCount === 1 ? 'archivo' : 'archivos'}
+              {subfoldersCount > 0 ? ` · ${subfoldersCount} ${subfoldersCount === 1 ? 'carpeta' : 'carpetas'}` : ''}
             </p>
           </div>
         </div>
@@ -107,9 +108,9 @@ export const FolderCard = ({ folder, onOpen, onEdit, onShare }) => {
       <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
         <span>Creada: {formatDate(folder.createdAt)}</span>
         {activeLinksCount > 0 && (
-          <span className="flex items-center gap-1 text-indigo-600 font-semibold bg-indigo-50 px-2 py-0.5 rounded-full">
+          <span className="flex items-center gap-1 text-indigo-700 font-semibold bg-indigo-50 border border-indigo-200/70 px-2 py-0.5 rounded-md">
             <Link2 className="w-3 h-3" />
-            {activeLinksCount} enlaces
+            {activeLinksCount} {activeLinksCount === 1 ? 'enlace' : 'enlaces'}
           </span>
         )}
       </div>

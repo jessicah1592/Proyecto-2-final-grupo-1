@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { ShieldCheck, Eye, Share2, BarChart3, Lock, FolderTree } from 'lucide-react'
 import logo from './logo.png'
 import { EmailProvider, useEmail } from './context/EmailContext'
 import { AuthProvider, useAuth } from './context/AuthContext'
@@ -103,6 +104,18 @@ const AppContent = () => {
   }, [])
 
   useEffect(() => {
+    if (!currentUser) {
+      setActiveView('files')
+      setIsProfileOpen(false)
+      setIsUpgradeOpen(false)
+      return
+    }
+    if (activeView === 'admin' && currentUser.role !== 'admin') {
+      setActiveView('files')
+    }
+  }, [currentUser, activeView])
+
+  useEffect(() => {
     if (sessionClosedNotice) {
       setActiveView('files')
       setIsProfileOpen(false)
@@ -125,10 +138,6 @@ const AppContent = () => {
       <PublicShareView
         token={publicShareToken}
         urlPassword={publicSharePwd}
-        downloadLinks={downloadLinks}
-        files={files}
-        folders={folders}
-        users={users}
         onRecordDownload={recordDownload}
         onClose={() => {
           setPublicShareToken(null)
@@ -188,7 +197,7 @@ const AppContent = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
+    <div className="min-h-screen bg-[#f4f6f9] flex flex-col font-sans">
       <Navbar
         onOpenLogin={() => setIsLoginOpen(true)}
         onOpenRegister={() => setIsRegisterOpen(true)}
@@ -197,6 +206,30 @@ const AppContent = () => {
         activeView={activeView}
         setActiveView={setActiveView}
       />
+
+      {currentUser && (
+        <div className="lg:hidden bg-white border-b border-slate-200 px-3 py-2 flex items-center gap-1.5 overflow-x-auto">
+          {[
+            { id: 'files', label: 'Archivos' },
+            { id: 'trash', label: 'Papelera' },
+            { id: 'stats', label: 'Estadísticas' },
+            { id: 'plans', label: 'Planes' },
+            ...(currentUser.role === 'admin' ? [{ id: 'admin', label: 'Administración' }] : [])
+          ].map(item => (
+            <button
+              key={item.id}
+              onClick={() => setActiveView(item.id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+                activeView === item.id
+                  ? 'bg-indigo-600 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="flex-1 flex overflow-hidden">
         {currentUser && (
@@ -209,42 +242,73 @@ const AppContent = () => {
 
         <main className="flex-1 p-4 sm:p-8 overflow-y-auto max-w-7xl mx-auto w-full">
           {!currentUser ? (
-            <div className="max-w-2xl mx-auto text-center py-16 space-y-6">
-              <img src={logo} alt="Logo de CloudBox" className="w-20 h-20 rounded-3xl mx-auto object-cover shadow-xl" />
-              <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
-                Almacenamiento en la Nube Inteligente y Seguro
-              </h1>
-              <p className="text-slate-600 text-sm sm:text-base leading-relaxed">
-                Gestiona tus archivos personales, organízalos en carpetas jerárquicas, visualízalos en tiempo real, genera enlaces de descarga protegidos con contraseña y comunícate mediante el chat integrado.
-              </p>
+            <div className="max-w-4xl mx-auto py-8 sm:py-12 space-y-8">
+              <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-8 sm:p-12 text-center space-y-6">
+                <div className="flex flex-col items-center gap-3">
+                  <img
+                    src={logo}
+                    alt="Logo de CloudBox"
+                    className="w-16 h-16 rounded-2xl object-cover ring-1 ring-slate-200 shadow-sm"
+                  />
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/80 text-[11px] font-semibold">
+                    <Lock className="w-3 h-3" />
+                    Plataforma Corporativa de Almacenamiento Seguro
+                  </span>
+                </div>
 
-              <div className="flex items-center justify-center gap-3 pt-4">
-                <button
-                  onClick={() => setIsRegisterOpen(true)}
-                  className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl font-bold text-sm shadow-lg shadow-indigo-200 transition-all hover:scale-105"
-                >
-                  Crear Cuenta Gratis
-                </button>
-                <button
-                  onClick={() => setIsLoginOpen(true)}
-                  className="px-6 py-3 bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 rounded-2xl font-bold text-sm shadow-sm transition-all"
-                >
-                  Iniciar Sesión
-                </button>
+                <div className="max-w-2xl mx-auto space-y-3">
+                  <h1 className="text-2xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
+                    Gestiona, organiza y comparte tus archivos con control total
+                  </h1>
+                  <p className="text-slate-600 text-sm sm:text-base leading-relaxed">
+                    Almacena documentos en carpetas jerárquicas, previsualiza archivos sin descargas previas, audita enlaces protegidos con contraseña y colabora mediante mensajería directa.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                  <button
+                    onClick={() => setIsLoginOpen(true)}
+                    className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold text-sm shadow-sm transition-colors"
+                  >
+                    Iniciar Sesión
+                  </button>
+                  <button
+                    onClick={() => setIsRegisterOpen(true)}
+                    className="px-6 py-2.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 rounded-xl font-semibold text-sm transition-colors"
+                  >
+                    Crear Cuenta Nueva
+                  </button>
+                </div>
               </div>
 
-              <div className="pt-10 grid grid-cols-1 sm:grid-cols-3 gap-4 text-left">
-                <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm">
-                  <h3 className="font-bold text-xs text-indigo-600 uppercase mb-1">Previsualización</h3>
-                  <p className="text-xs text-slate-500">Imágenes directas, reproducción de audio y video, y lectura de documentos PDF sin descargar.</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-left">
+                <div className="p-5 bg-white rounded-2xl border border-slate-200 shadow-sm space-y-2">
+                  <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center border border-indigo-100">
+                    <FolderTree className="w-4 h-4" />
+                  </div>
+                  <h3 className="font-bold text-sm text-slate-900">Organización Jerárquica</h3>
+                  <p className="text-xs text-slate-500 leading-relaxed">Carpetas personalizadas, papelera de reciclaje y control exacto de tu cuota.</p>
                 </div>
-                <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm">
-                  <h3 className="font-bold text-xs text-indigo-600 uppercase mb-1">Enlaces Múltiples</h3>
-                  <p className="text-xs text-slate-500">Múltiples enlaces simultáneos con claves de acceso independientes y fechas de expiración.</p>
+                <div className="p-5 bg-white rounded-2xl border border-slate-200 shadow-sm space-y-2">
+                  <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center border border-indigo-100">
+                    <Eye className="w-4 h-4" />
+                  </div>
+                  <h3 className="font-bold text-sm text-slate-900">Visor Integrado</h3>
+                  <p className="text-xs text-slate-500 leading-relaxed">Previsualización inmediata de imágenes, audio, video, PDF y código.</p>
                 </div>
-                <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-sm">
-                  <h3 className="font-bold text-xs text-indigo-600 uppercase mb-1">Panel Administrador</h3>
-                  <p className="text-xs text-slate-500">Control total, moderación de archivos, bloqueo de cuentas y auditoría de mensajes de chat.</p>
+                <div className="p-5 bg-white rounded-2xl border border-slate-200 shadow-sm space-y-2">
+                  <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center border border-indigo-100">
+                    <Share2 className="w-4 h-4" />
+                  </div>
+                  <h3 className="font-bold text-sm text-slate-900">Enlaces Auditables</h3>
+                  <p className="text-xs text-slate-500 leading-relaxed">Múltiples enlaces simultáneos con clave, expiración y trazabilidad.</p>
+                </div>
+                <div className="p-5 bg-white rounded-2xl border border-slate-200 shadow-sm space-y-2">
+                  <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center border border-indigo-100">
+                    <ShieldCheck className="w-4 h-4" />
+                  </div>
+                  <h3 className="font-bold text-sm text-slate-900">Seguridad y Auditoría</h3>
+                  <p className="text-xs text-slate-500 leading-relaxed">Sesiones HTTPOnly, verificación real por correo y panel de moderación.</p>
                 </div>
               </div>
             </div>

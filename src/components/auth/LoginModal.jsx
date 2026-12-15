@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { X, Lock, Mail, AlertCircle, AlertTriangle, ArrowRight, ShieldCheck, UserCheck } from 'lucide-react'
+import { X, Lock, Mail, AlertCircle, AlertTriangle, ArrowRight } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import logo from '../../logo.png'
 
@@ -10,8 +10,12 @@ export const LoginModal = ({ isOpen, onClose, onOpenRegister, onOpenForgotPasswo
   const [error, setError] = useState('')
   const [errorType, setErrorType] = useState('error') // error | warning | blocked
   const [isLoading, setIsLoading] = useState(false)
+  const [inputsUnlocked, setInputsUnlocked] = useState(false)
 
   useEffect(() => {
+    setEmail('')
+    setPassword('')
+    setInputsUnlocked(false)
     if (isOpen) {
       if (sessionClosedNotice) {
         setError(sessionClosedNotice)
@@ -59,23 +63,6 @@ export const LoginModal = ({ isOpen, onClose, onOpenRegister, onOpenForgotPasswo
     }
   }
 
-  const handleQuickLogin = async (demoEmail, demoPassword) => {
-    setEmail(demoEmail)
-    setPassword(demoPassword)
-    setError('')
-    setErrorType('error')
-    setIsLoading(true)
-    try {
-      await login(demoEmail, demoPassword)
-      clearSessionClosedNotice()
-      onClose()
-    } catch (err) {
-      applyLoginError(err)
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
       <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-100 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
@@ -99,7 +86,7 @@ export const LoginModal = ({ isOpen, onClose, onOpenRegister, onOpenForgotPasswo
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} autoComplete="off" className="p-6 space-y-4">
           {error && (
             <div
               className={`p-3.5 rounded-xl flex items-start gap-2.5 text-xs border ${
@@ -132,6 +119,10 @@ export const LoginModal = ({ isOpen, onClose, onOpenRegister, onOpenForgotPasswo
               <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="email"
+                name="login-email-input"
+                autoComplete="off"
+                readOnly={!inputsUnlocked}
+                onFocus={() => setInputsUnlocked(true)}
                 required
                 value={email}
                 onChange={e => setEmail(e.target.value)}
@@ -159,6 +150,10 @@ export const LoginModal = ({ isOpen, onClose, onOpenRegister, onOpenForgotPasswo
               <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="password"
+                name="login-password-input"
+                autoComplete="new-password"
+                readOnly={!inputsUnlocked}
+                onFocus={() => setInputsUnlocked(true)}
                 required
                 value={password}
                 onChange={e => setPassword(e.target.value)}
@@ -176,38 +171,6 @@ export const LoginModal = ({ isOpen, onClose, onOpenRegister, onOpenForgotPasswo
             {isLoading ? 'Comprobando...' : 'Entrar a CloudBox'}
             <ArrowRight className="w-4 h-4" />
           </button>
-
-          <div className="pt-2">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 text-center mb-2">
-              Acceso Rápido para Pruebas
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => handleQuickLogin('admin@cloudbox.com', 'admin123')}
-                className="p-2 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl text-center text-rose-700 transition-colors"
-              >
-                <ShieldCheck className="w-4 h-4 mx-auto mb-1 text-rose-600" />
-                <span className="text-[11px] font-bold block leading-tight">Admin</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickLogin('jessica@ceutec.edu', 'jessica123')}
-                className="p-2 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl text-center text-indigo-700 transition-colors"
-              >
-                <UserCheck className="w-4 h-4 mx-auto mb-1 text-indigo-600" />
-                <span className="text-[11px] font-bold block leading-tight">Jessica (Pro)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickLogin('carlos@cloudbox.com', 'user123')}
-                className="p-2 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl text-center text-slate-700 transition-colors"
-              >
-                <UserCheck className="w-4 h-4 mx-auto mb-1 text-slate-600" />
-                <span className="text-[11px] font-bold block leading-tight">Carlos (Free)</span>
-              </button>
-            </div>
-          </div>
 
           <div className="pt-3 border-t border-slate-100 text-center text-xs text-slate-500">
             ¿No tienes una cuenta aún?{' '}

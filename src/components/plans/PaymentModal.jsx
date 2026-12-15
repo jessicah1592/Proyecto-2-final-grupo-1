@@ -103,8 +103,8 @@ export const PaymentModal = ({ plan, isOpen, onClose }) => {
 
         {isSuccess ? (
           <div className="p-8 text-center space-y-3">
-            <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto shadow-md shadow-emerald-100 animate-bounce">
-              <CheckCircle2 className="w-8 h-8" />
+            <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto shadow-sm">
+              <CheckCircle2 className="w-7 h-7" />
             </div>
             <h3 className="text-lg font-bold text-slate-800">
               {plan.price > 0 ? '¡Pago Confirmado!' : '¡Plan activado!'}
@@ -121,10 +121,10 @@ export const PaymentModal = ({ plan, isOpen, onClose }) => {
         ) : (
           <form onSubmit={handleSubmit} className="p-6 space-y-4">
             {plan.price > 0 && (
-              <div className="p-3.5 bg-gradient-to-r from-indigo-600 to-indigo-700 text-white rounded-2xl shadow-md space-y-3">
-                <div className="flex items-center justify-between text-indigo-200 text-xs">
+              <div className="p-4 bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-700 text-white rounded-2xl shadow-md space-y-3">
+                <div className="flex items-center justify-between text-slate-300 text-xs">
                   <span>Tarjeta de Crédito / Débito</span>
-                  <span className="font-bold tracking-wider uppercase">{plan.name}</span>
+                  <span className="font-bold tracking-wider uppercase text-white">{plan.name}</span>
                 </div>
                 <div className="font-mono text-base tracking-widest py-1">
                   {cardNumber || '•••• •••• •••• ••••'}

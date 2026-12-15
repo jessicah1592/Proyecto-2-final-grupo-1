@@ -197,7 +197,7 @@ export const FileUploadModal = ({ isOpen, onClose }) => {
               onChange={handleFileChange}
               className="hidden"
             />
-            <UploadCloud className="w-12 h-12 text-indigo-500 mx-auto mb-3 animate-bounce" />
+            <UploadCloud className="w-11 h-11 text-indigo-600 mx-auto mb-3" />
             <p className="text-sm font-bold text-slate-700">
               Haz clic para seleccionar o arrastra archivos aquí
             </p>
@@ -279,7 +279,7 @@ export const FileUploadModal = ({ isOpen, onClose }) => {
               type="button"
               onClick={handleUploadSubmit}
               disabled={isUploading || selectedFiles.length === 0 || quotaExceeded || selectedBytes > remainingBytes}
-              className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white font-semibold text-xs rounded-xl shadow-md shadow-indigo-200"
+              className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white font-semibold text-xs rounded-xl shadow-sm"
             >
               {isUploading ? 'Procesando...' : `Subir ${selectedFiles.length} Archivo(s)`}
             </button>

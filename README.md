@@ -78,8 +78,6 @@ Sistema web desarrollado con **React**, **Vite** y **Tailwind CSS** para la gest
 | **Usuario Básico (Jessica)** | `jessica@ceutec.edu` | `jessica123` | Básico (50 GB) |
 | **Usuario Gratuito (Carlos)**| `carlos@cloudbox.com` | `user123` | Gratuito (5 GB) |
 
-*Nota: La barra de navegación superior incluye un selector rápido de cuentas para alternar de forma instantánea entre perfiles sin necesidad de escribir las credenciales.*
-
 ---
 
 ## Base de Datos SQLite

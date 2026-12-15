@@ -132,8 +132,8 @@ export const ChatDrawer = () => {
   }
 
   return (
-    <div className="fixed bottom-4 right-4 z-40 w-96 max-w-[calc(100vw-2rem)] h-[540px] bg-white rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden animate-in slide-in-from-bottom-5 duration-200">
-      <div className="p-4 bg-gradient-to-r from-indigo-600 to-indigo-700 text-white flex items-center justify-between shrink-0">
+    <div className="fixed bottom-4 right-4 z-40 w-96 max-w-[calc(100vw-2rem)] h-[540px] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden animate-in slide-in-from-bottom-5 duration-200">
+      <div className="p-4 bg-gradient-to-r from-slate-900 to-indigo-700 text-white flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           {selectedUser ? (
             <button

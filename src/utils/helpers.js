@@ -77,7 +77,12 @@ const triggerAnchorDownload = (href, filename, openInNewTab = false) => {
   document.body.removeChild(a)
 }
 
-export const downloadBlob = async (content, filename, mimeType = 'application/octet-stream') => {
+export const downloadBlob = async (
+  content,
+  filename,
+  mimeType = 'application/octet-stream',
+  { shareToken = '', pwd = '' } = {}
+) => {
   if (!content) {
     alert('El archivo no tiene contenido disponible para descargar.')
     return
@@ -90,8 +95,12 @@ export const downloadBlob = async (content, filename, mimeType = 'application/oc
 
   if (typeof content === 'string' && (content.startsWith('http://') || content.startsWith('https://'))) {
     try {
-      const proxyUrl = `/api/proxy-download?url=${encodeURIComponent(content)}&filename=${encodeURIComponent(filename)}`
-      const proxyRes = await fetch(proxyUrl)
+      let proxyUrl = `/api/proxy-download?url=${encodeURIComponent(content)}&filename=${encodeURIComponent(filename)}`
+      if (shareToken) {
+        proxyUrl += `&shareToken=${encodeURIComponent(shareToken)}`
+        if (pwd) proxyUrl += `&pwd=${encodeURIComponent(pwd)}`
+      }
+      const proxyRes = await fetch(proxyUrl, { credentials: 'include' })
       if (proxyRes.ok) {
         const blob = await proxyRes.blob()
         const objectUrl = URL.createObjectURL(blob)
