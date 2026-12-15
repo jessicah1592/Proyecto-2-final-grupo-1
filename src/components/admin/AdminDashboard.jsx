@@ -23,6 +23,7 @@ import { formatBytes, formatDate } from '../../utils/helpers'
 export const AdminDashboard = ({ onPreviewFile }) => {
   const {
     users,
+    currentUser,
     refreshUsers,
     adminToggleBlockUser,
     adminResetUserPassword,
@@ -252,16 +253,22 @@ export const AdminDashboard = ({ onPreviewFile }) => {
 
                       <td className="p-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            onClick={() => adminToggleBlockUser(user.id)}
-                            className={`px-2.5 py-1 rounded-lg font-bold text-[11px] transition-colors ${
-                              user.isBlocked
-                                ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                                : 'bg-amber-50 text-amber-700 hover:bg-amber-100'
-                            }`}
-                          >
-                            {user.isBlocked ? 'Desbloquear' : 'Bloquear'}
-                          </button>
+                          {currentUser?.id !== user.id ? (
+                            <button
+                              onClick={() => adminToggleBlockUser(user.id)}
+                              className={`px-2.5 py-1 rounded-lg font-bold text-[11px] transition-colors ${
+                                user.isBlocked
+                                  ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                                  : 'bg-amber-50 text-amber-700 hover:bg-amber-100'
+                              }`}
+                            >
+                              {user.isBlocked ? 'Desbloquear' : 'Bloquear'}
+                            </button>
+                          ) : (
+                            <span className="px-2.5 py-1 text-slate-400 text-[11px]">
+                              Tu cuenta
+                            </span>
+                          )}
 
                           <button
                             onClick={() => setResettingUserId(user.id)}
