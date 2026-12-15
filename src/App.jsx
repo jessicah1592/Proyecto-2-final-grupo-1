@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import logo from './logo.png'
 import { EmailProvider, useEmail } from './context/EmailContext'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import { FileProvider, useFiles } from './context/FileContext'
@@ -208,11 +209,7 @@ const AppContent = () => {
         <main className="flex-1 p-4 sm:p-8 overflow-y-auto max-w-7xl mx-auto w-full">
           {!currentUser ? (
             <div className="max-w-2xl mx-auto text-center py-16 space-y-6">
-              <div className="w-20 h-20 bg-indigo-600 text-white rounded-3xl mx-auto flex items-center justify-center shadow-xl shadow-indigo-200">
-                <svg className="w-10 h-10" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 00-9.78 2.096A4.001 4.001 0 003 15z" />
-                </svg>
-              </div>
+              <img src={logo} alt="Logo de CloudBox" className="w-20 h-20 rounded-3xl mx-auto object-cover shadow-xl" />
               <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
                 Almacenamiento en la Nube Inteligente y Seguro
               </h1>

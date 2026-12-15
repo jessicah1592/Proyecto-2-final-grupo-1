@@ -41,13 +41,25 @@ const escapeHtml = (value) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
 
-const buildEmailHtml = ({ subject, body, token, actionUrl, type, originalRecipient }) => {
+const buildEmailHtml = ({ subject, body, token, actionUrl, type, originalRecipient, includeLogo }) => {
   const actionLabel = type === 'PASSWORD_RESET' ? 'Restablecer Contraseña' : 'Confirmar Mi Cuenta'
   return `
     <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;background:#f8fafc;border-radius:16px;">
       <div style="background:#4f46e5;color:#ffffff;padding:20px 24px;border-radius:12px 12px 0 0;">
-        <h2 style="margin:0;font-size:20px;">CloudBox Security</h2>
-        <p style="margin:4px 0 0;font-size:12px;opacity:0.9;">${escapeHtml(subject)}</p>
+        ${includeLogo ? `
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+            <tr>
+              <td><img src="cid:cloudbox-logo" alt="Logo de CloudBox" width="56" height="56" style="display:block;background:#ffffff;border-radius:10px;" /></td>
+              <td style="padding-left:14px;vertical-align:middle;">
+                <h2 style="margin:0;font-size:20px;">CloudBox Security</h2>
+                <p style="margin:4px 0 0;font-size:12px;opacity:0.9;">${escapeHtml(subject)}</p>
+              </td>
+            </tr>
+          </table>
+        ` : `
+          <h2 style="margin:0;font-size:20px;">CloudBox Security</h2>
+          <p style="margin:4px 0 0;font-size:12px;opacity:0.9;">${escapeHtml(subject)}</p>
+        `}
       </div>
       <div style="background:#ffffff;padding:24px;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 12px 12px;">
         ${originalRecipient ? `<p style="background:#eef2ff;color:#3730a3;padding:8px 12px;border-radius:8px;font-size:12px;margin-top:0;"><strong>Cuenta de prueba registrada:</strong> ${escapeHtml(originalRecipient)}</p>` : ''}
@@ -71,7 +83,7 @@ const buildEmailHtml = ({ subject, body, token, actionUrl, type, originalRecipie
   `
 }
 
-const sendViaGmail = async ({ to, subject, html }) => {
+const sendViaGmail = async ({ to, subject, html, includeLogo }) => {
   const gmailUser = (process.env.GMAIL_USER || '').trim()
   const gmailPass = (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, '').trim()
 
@@ -96,7 +108,14 @@ const sendViaGmail = async ({ to, subject, html }) => {
       from: `CloudBox Security <${gmailUser}>`,
       to,
       subject,
-      html
+      html,
+      attachments: includeLogo
+        ? [{
+            filename: 'cloudbox-logo.png',
+            path: path.resolve(__dirname, '../src/logo.png'),
+            cid: 'cloudbox-logo'
+          }]
+        : []
     })
 
     return {
@@ -136,8 +155,9 @@ const dispatchAndStoreEmail = async ({
   sentAt,
   redactStoredSecrets = false
 }) => {
-  const html = buildEmailHtml({ subject, body, token, actionUrl, type })
-  const gmailResult = await sendViaGmail({ to, subject, html })
+  const includeLogo = type === 'VERIFICATION'
+  const html = buildEmailHtml({ subject, body, token, actionUrl, type, includeLogo })
+  const gmailResult = await sendViaGmail({ to, subject, html, includeLogo })
 
   if (!gmailResult.ok) {
     console.warn(`[Mail][${type}] No se pudo enviar correo a ${to}: ${gmailResult.note}`)

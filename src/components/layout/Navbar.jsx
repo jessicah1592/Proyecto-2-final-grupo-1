@@ -1,6 +1,5 @@
 import React, { useState } from 'react'
 import {
-  Cloud,
   Search,
   Bell,
   Mail,
@@ -14,6 +13,7 @@ import {
   BarChart3,
   HardDrive
 } from 'lucide-react'
+import logo from '../../logo.png'
 import { useAuth } from '../../context/AuthContext'
 import { useFiles } from '../../context/FileContext'
 import { useEmail } from '../../context/EmailContext'
@@ -47,9 +47,11 @@ export const Navbar = ({
           onClick={() => setActiveView('files')}
           className="flex items-center gap-2.5 text-left group"
         >
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-600 to-indigo-500 flex items-center justify-center text-white shadow-md shadow-indigo-200 group-hover:scale-105 transition-transform">
-            <Cloud className="w-6 h-6" />
-          </div>
+          <img
+            src={logo}
+            alt="Logo de CloudBox"
+            className="w-10 h-10 rounded-xl object-cover shadow-md group-hover:scale-105 transition-transform"
+          />
           <div>
             <div className="flex items-center gap-1.5">
               <span className="font-bold text-lg text-slate-800 tracking-tight">CloudBox</span>
@@ -230,7 +232,7 @@ export const Navbar = ({
                     </button>
 
                     {isSwitchAccountOpen && (
-                      <div className="mt-1 bg-slate-50 p-1 rounded-xl border border-slate-200/70 space-y-1">
+                      <div className="mt-1 max-h-48 overflow-y-auto bg-slate-50 p-1 rounded-xl border border-slate-200/70 space-y-1">
                         {users.map(u => (
                           <button
                             key={u.id}

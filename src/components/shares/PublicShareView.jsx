@@ -1,6 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react'
 import {
-  Cloud,
   Download,
   Lock,
   Calendar,
@@ -18,6 +17,7 @@ import {
   Eye,
   ShieldAlert
 } from 'lucide-react'
+import logo from '../../logo.png'
 import { formatBytes, formatDate, downloadBlob, stopMediaElement } from '../../utils/helpers'
 
 export const PublicShareView = ({
@@ -181,9 +181,7 @@ export const PublicShareView = ({
     <div className="min-h-screen bg-slate-100 flex flex-col justify-between">
       <header className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center font-bold">
-            <Cloud className="w-5 h-5" />
-          </div>
+          <img src={logo} alt="Logo de CloudBox" className="w-8 h-8 rounded-lg object-cover" />
           <span className="font-bold text-slate-800">CloudBox Share</span>
         </div>
         <button
