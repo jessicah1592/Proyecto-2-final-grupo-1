@@ -18,6 +18,22 @@ const dbPath = process.env.DB_PATH ? path.resolve(process.env.DB_PATH) : path.jo
 
 let SQL = null
 let db = null
+let lastSavedMtimeMs = 0
+
+const syncDatabaseFromDiskIfModified = () => {
+  if (!SQL || !db || !lastSavedMtimeMs || !fs.existsSync(dbPath)) return
+  try {
+    const currentMtime = fs.statSync(dbPath).mtimeMs
+    if (currentMtime > lastSavedMtimeMs + 5) {
+      const fileBuffer = fs.readFileSync(dbPath)
+      const nextDb = new SQL.Database(fileBuffer)
+      db.close()
+      db = nextDb
+      lastSavedMtimeMs = currentMtime
+    }
+  } catch (e) {
+  }
+}
 
 export const saveDatabase = () => {
   if (!db) return
@@ -26,9 +42,14 @@ export const saveDatabase = () => {
   }
   const data = db.export()
   fs.writeFileSync(dbPath, Buffer.from(data))
+  try {
+    lastSavedMtimeMs = fs.statSync(dbPath).mtimeMs
+  } catch (e) {
+  }
 }
 
 export const queryAll = (sql, params = []) => {
+  syncDatabaseFromDiskIfModified()
   const stmt = db.prepare(sql)
   stmt.bind(params)
   const rows = []
@@ -45,6 +66,7 @@ export const queryOne = (sql, params = []) => {
 }
 
 export const runStatement = (sql, params = []) => {
+  syncDatabaseFromDiskIfModified()
   const stmt = db.prepare(sql)
   stmt.run(params)
   stmt.free()
@@ -195,6 +217,7 @@ export const initDatabase = async () => {
   if (fs.existsSync(dbPath)) {
     const fileBuffer = fs.readFileSync(dbPath)
     db = new SQL.Database(fileBuffer)
+    lastSavedMtimeMs = fs.statSync(dbPath).mtimeMs
   } else {
     db = new SQL.Database()
   }

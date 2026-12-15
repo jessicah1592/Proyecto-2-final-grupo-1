@@ -15,27 +15,6 @@ const ChatContext = createContext(null)
 const POLL_INTERVAL_MS = 5000
 const TOAST_DURATION_MS = 7000
 
-const lastReadStorageKey = (userId) => `cloudbox_chat_last_read_${userId}`
-
-const readLastRead = (userId) => {
-  if (!userId) return {}
-  try {
-    const raw = window.localStorage.getItem(lastReadStorageKey(userId))
-    const parsed = raw ? JSON.parse(raw) : {}
-    return parsed && typeof parsed === 'object' ? parsed : {}
-  } catch (e) {
-    return {}
-  }
-}
-
-const writeLastRead = (userId, value) => {
-  if (!userId) return
-  try {
-    window.localStorage.setItem(lastReadStorageKey(userId), JSON.stringify(value))
-  } catch (e) {
-  }
-}
-
 export const ChatProvider = ({ children }) => {
   const { currentUser } = useAuth()
   const [messages, setMessages] = useState([])
@@ -86,7 +65,12 @@ export const ChatProvider = ({ children }) => {
         const next = updater(prev)
         if (next === prev) return prev
         lastReadRef.current = next
-        writeLastRead(currentUserId, next)
+        if (currentUserId) {
+          apiRequest('/chat-read-state', {
+            method: 'PUT',
+            body: JSON.stringify(next)
+          }).catch(() => {})
+        }
         return next
       })
     },
@@ -177,14 +161,26 @@ export const ChatProvider = ({ children }) => {
     }
   }, [currentUserId, isAdmin, markConversationAsRead])
 
-  // Cambio de usuario: reinicia estado y carga marca de última lectura desde localStorage
   useEffect(() => {
     knownIdsRef.current = null
     setSelectedUserId(null)
     setIncomingToast(null)
-    const stored = readLastRead(currentUserId)
-    lastReadRef.current = stored
-    setLastReadByUser(stored)
+    lastReadRef.current = {}
+    setLastReadByUser({})
+    if (!currentUserId) return
+
+    let active = true
+    apiRequest('/chat-read-state')
+      .then(data => {
+        if (!active) return
+        const safe = data && typeof data === 'object' ? data : {}
+        lastReadRef.current = safe
+        setLastReadByUser(safe)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
   }, [currentUserId])
 
   // Carga inicial y polling continuo mientras haya sesión (sin reiniciar selectedUserId)
