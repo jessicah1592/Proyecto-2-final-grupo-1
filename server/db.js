@@ -19,9 +19,79 @@ const dbPath = process.env.DB_PATH ? path.resolve(process.env.DB_PATH) : path.jo
 let SQL = null
 let db = null
 let lastSavedMtimeMs = 0
+let hasPendingSave = false
+let retryTimer = null
+
+const RETRYABLE_FS_CODES = new Set(['EBUSY', 'EPERM', 'EACCES', 'UNKNOWN'])
+
+const sleepSync = (ms) => {
+  try {
+    const sab = new SharedArrayBuffer(4)
+    const view = new Int32Array(sab)
+    Atomics.wait(view, 0, 0, ms)
+  } catch (e) {
+  }
+}
+
+const writeBufferToDbPath = (buffer) => {
+  const targetDir = path.dirname(dbPath)
+  if (!fs.existsSync(targetDir)) {
+    fs.mkdirSync(targetDir, { recursive: true })
+  }
+
+  const tempPath = `${dbPath}.${process.pid}.tmp`
+  let lastError = null
+
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      fs.writeFileSync(tempPath, buffer)
+      fs.renameSync(tempPath, dbPath)
+      lastSavedMtimeMs = fs.statSync(dbPath).mtimeMs
+      hasPendingSave = false
+      return true
+    } catch (err) {
+      lastError = err
+      try {
+        if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath)
+      } catch (cleanupErr) {
+      }
+      if (!RETRYABLE_FS_CODES.has(err?.code)) {
+        throw err
+      }
+      sleepSync(60 * (attempt + 1))
+    }
+  }
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      fs.writeFileSync(dbPath, buffer)
+      lastSavedMtimeMs = fs.statSync(dbPath).mtimeMs
+      hasPendingSave = false
+      return true
+    } catch (err) {
+      lastError = err
+      if (!RETRYABLE_FS_CODES.has(err?.code)) {
+        throw err
+      }
+      sleepSync(100 * (attempt + 1))
+    }
+  }
+
+  hasPendingSave = true
+  if (!retryTimer) {
+    retryTimer = setTimeout(() => {
+      retryTimer = null
+      if (hasPendingSave) {
+        saveDatabase()
+      }
+    }, 1000)
+  }
+  console.warn(`[DB] Archivo bloqueado temporalmente al guardar (${lastError?.code || 'LOCK'}); se reintentará automáticamente en 1s.`)
+  return false
+}
 
 const syncDatabaseFromDiskIfModified = () => {
-  if (!SQL || !db || !lastSavedMtimeMs || !fs.existsSync(dbPath)) return
+  if (hasPendingSave || !SQL || !db || !lastSavedMtimeMs || !fs.existsSync(dbPath)) return
   try {
     const currentMtime = fs.statSync(dbPath).mtimeMs
     if (currentMtime > lastSavedMtimeMs + 5) {
@@ -37,15 +107,8 @@ const syncDatabaseFromDiskIfModified = () => {
 
 export const saveDatabase = () => {
   if (!db) return
-  if (!fs.existsSync(dbDir)) {
-    fs.mkdirSync(dbDir, { recursive: true })
-  }
   const data = db.export()
-  fs.writeFileSync(dbPath, Buffer.from(data))
-  try {
-    lastSavedMtimeMs = fs.statSync(dbPath).mtimeMs
-  } catch (e) {
-  }
+  writeBufferToDbPath(Buffer.from(data))
 }
 
 export const queryAll = (sql, params = []) => {
