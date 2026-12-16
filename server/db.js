@@ -51,6 +51,20 @@ export const runStatement = (sql, params = []) => {
   saveDatabase()
 }
 
+export const runStatements = (statements) => {
+  db.run('BEGIN TRANSACTION')
+  try {
+    for (const [sql, params = []] of statements) {
+      db.run(sql, params)
+    }
+    db.run('COMMIT')
+  } catch (error) {
+    db.run('ROLLBACK')
+    throw error
+  }
+  saveDatabase()
+}
+
 const seedInitialData = () => {
   const existingUsers = queryOne('SELECT COUNT(*) AS count FROM users')
   if (existingUsers && existingUsers.count > 0) return
