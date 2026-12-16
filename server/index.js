@@ -2284,6 +2284,26 @@ app.delete('/api/chat-messages/:id', requireAuth, requireAdmin, (req, res) => {
   })
 })
 
+app.get('/api/chat-read-state', requireAuth, (req, res) => {
+  const row = queryOne('SELECT value FROM settings WHERE key = ?', [`chat_read_state_${req.authUser.id}`])
+  if (!row?.value) return res.json({})
+  try {
+    const parsed = JSON.parse(row.value)
+    res.json(parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {})
+  } catch {
+    res.json({})
+  }
+})
+
+app.put('/api/chat-read-state', requireAuth, (req, res) => {
+  const payload = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}
+  runStatement(
+    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+    [`chat_read_state_${req.authUser.id}`, JSON.stringify(payload)]
+  )
+  res.json(payload)
+})
+
 app.get('/api/emails', requireAuth, (req, res) => {
   const rows = req.authUser.role === 'admin'
     ? queryAll('SELECT * FROM emails ORDER BY sent_at DESC')

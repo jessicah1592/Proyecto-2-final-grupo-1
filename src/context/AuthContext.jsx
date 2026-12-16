@@ -9,6 +9,24 @@ const SESSION_BLOCKED_NOTICE =
   'Tu sesión se cerró porque tu cuenta fue bloqueada o suspendida. Contacta al soporte técnico.'
 const SESSION_POLL_INTERVAL_MS = 5000
 
+const clearSensitiveBrowserStorage = () => {
+  try {
+    if (typeof window === 'undefined') return
+    for (const storage of [window.localStorage, window.sessionStorage]) {
+      if (!storage) continue
+      const keysToRemove = []
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i)
+        if (key && key.toLowerCase().includes('cloudbox')) {
+          keysToRemove.push(key)
+        }
+      }
+      keysToRemove.forEach(k => storage.removeItem(k))
+    }
+  } catch (e) {
+  }
+}
+
 export const AuthProvider = ({ children }) => {
   const { addEmailRecord, refreshEmails, loadEmails, clearLocalEmails } = useEmail()
 
@@ -30,11 +48,13 @@ export const AuthProvider = ({ children }) => {
     setCurrentUser(null)
     setUsers([])
     clearLocalEmails()
+    clearSensitiveBrowserStorage()
     apiRequest('/auth/logout', { method: 'POST' }).catch(() => {})
     setSessionClosedNotice(message)
   }
 
   useEffect(() => {
+    clearSensitiveBrowserStorage()
     let isMounted = true
     const loadAuthData = async () => {
       try {
@@ -178,6 +198,7 @@ export const AuthProvider = ({ children }) => {
     setCurrentUser(null)
     setUsers([])
     clearLocalEmails()
+    clearSensitiveBrowserStorage()
     apiRequest('/auth/logout', { method: 'POST' }).catch(() => {})
   }
 
