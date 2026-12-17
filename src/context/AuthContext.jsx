@@ -202,17 +202,6 @@ export const AuthProvider = ({ children }) => {
     apiRequest('/auth/logout', { method: 'POST' }).catch(() => {})
   }
 
-  const deleteAccount = async (password, confirmation) => {
-    await apiRequest('/auth/account', {
-      method: 'DELETE',
-      body: JSON.stringify({ password, confirmation })
-    })
-    setCurrentUser(null)
-    setUsers([])
-    clearLocalEmails()
-    setSessionClosedNotice(null)
-  }
-
   const requestPasswordReset = async (email) => {
     const data = await apiRequest('/auth/forgot-password', {
       method: 'POST',
@@ -320,7 +309,6 @@ export const AuthProvider = ({ children }) => {
         resendVerificationEmail,
         login,
         logout,
-        deleteAccount,
         requestPasswordReset,
         validateResetToken,
         resetPassword,

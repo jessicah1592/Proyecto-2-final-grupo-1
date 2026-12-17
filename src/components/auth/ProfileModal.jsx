@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { X, User, FileText, Upload, Check, Save, AlertCircle, Trash2 } from 'lucide-react'
+import { X, User, FileText, Upload, Check, Save, AlertCircle } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { AVATAR_PRESETS } from '../../utils/helpers'
 import {
@@ -9,7 +9,7 @@ import {
 } from '../../utils/validation'
 
 export const ProfileModal = ({ isOpen, onClose }) => {
-  const { currentUser, updateProfile, deleteAccount } = useAuth()
+  const { currentUser, updateProfile } = useAuth()
   if (!isOpen || !currentUser) return null
 
   const [name, setName] = useState(currentUser.name || '')
@@ -18,11 +18,6 @@ export const ProfileModal = ({ isOpen, onClose }) => {
   const [avatar, setAvatar] = useState(currentUser.avatar || AVATAR_PRESETS[0])
   const [error, setError] = useState('')
   const [savedSuccess, setSavedSuccess] = useState(false)
-  const [isDeleteConfirmationOpen, setIsDeleteConfirmationOpen] = useState(false)
-  const [deletePassword, setDeletePassword] = useState('')
-  const [deleteConfirmation, setDeleteConfirmation] = useState('')
-  const [deleteError, setDeleteError] = useState('')
-  const [isDeletingAccount, setIsDeletingAccount] = useState(false)
 
   const handleFileUpload = (e) => {
     const file = e.target.files[0]
@@ -59,33 +54,9 @@ export const ProfileModal = ({ isOpen, onClose }) => {
     }, 1200)
   }
 
-  const handleDeleteAccount = async () => {
-    setDeleteError('')
-    if (!deletePassword) {
-      setDeleteError('Ingresa tu contraseña para continuar.')
-      return
-    }
-    if (deleteConfirmation !== 'CONFIRMAR') {
-      setDeleteError('Escribe CONFIRMAR exactamente en mayúsculas.')
-      return
-    }
-
-    setIsDeletingAccount(true)
-    try {
-      await deleteAccount(deletePassword, deleteConfirmation)
-      setDeletePassword('')
-      setDeleteConfirmation('')
-      onClose()
-    } catch (err) {
-      setDeleteError(err.message || 'No se pudo eliminar la cuenta. Inténtalo de nuevo.')
-    } finally {
-      setIsDeletingAccount(false)
-    }
-  }
-
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white rounded-3xl max-w-md w-full max-h-[90vh] shadow-2xl border border-slate-100 overflow-y-auto animate-in fade-in zoom-in-95">
+      <div className="bg-white rounded-3xl max-w-md w-full shadow-2xl border border-slate-100 overflow-hidden animate-in fade-in zoom-in-95">
         <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50">
           <div>
             <h2 className="text-xl font-bold text-slate-800">Mi Perfil de Usuario</h2>
@@ -206,86 +177,6 @@ export const ProfileModal = ({ isOpen, onClose }) => {
               </>
             )}
           </button>
-
-          <div className="pt-2 border-t border-slate-100">
-            {!isDeleteConfirmationOpen ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setDeleteError('')
-                  setIsDeleteConfirmationOpen(true)
-                }}
-                className="w-full py-2.5 text-rose-700 hover:bg-rose-50 rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
-              >
-                <Trash2 className="w-4 h-4" />
-                Eliminar mi cuenta
-              </button>
-            ) : (
-              <div className="space-y-3">
-                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800">
-                  <p className="font-bold">Esta acción es permanente y no se puede deshacer.</p>
-                  <p className="mt-1">Se eliminarán tu cuenta, archivos, carpetas, enlaces compartidos y mensajes asociados.</p>
-                </div>
-
-                {deleteError && (
-                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2.5 text-xs text-rose-700">
-                    <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-                    <span>{deleteError}</span>
-                  </div>
-                )}
-
-                <div className="space-y-1.5">
-                  <label htmlFor="delete-account-password" className="text-xs font-bold text-slate-700">Contraseña actual</label>
-                  <input
-                    id="delete-account-password"
-                    type="password"
-                    autoComplete="current-password"
-                    value={deletePassword}
-                    onChange={e => setDeletePassword(e.target.value)}
-                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-rose-500"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label htmlFor="delete-account-confirmation" className="text-xs font-bold text-slate-700">
-                    Escribe <span className="font-mono">CONFIRMAR</span> para continuar
-                  </label>
-                  <input
-                    id="delete-account-confirmation"
-                    type="text"
-                    autoComplete="off"
-                    value={deleteConfirmation}
-                    onChange={e => setDeleteConfirmation(e.target.value)}
-                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm outline-none focus:border-rose-500"
-                  />
-                </div>
-
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsDeleteConfirmationOpen(false)
-                      setDeletePassword('')
-                      setDeleteConfirmation('')
-                      setDeleteError('')
-                    }}
-                    disabled={isDeletingAccount}
-                    className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-semibold text-sm disabled:opacity-50"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDeleteAccount}
-                    disabled={isDeletingAccount}
-                    className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold text-sm disabled:opacity-50"
-                  >
-                    {isDeletingAccount ? 'Eliminando...' : 'Eliminar definitivamente'}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
         </form>
       </div>
     </div>

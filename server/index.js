@@ -6,7 +6,7 @@ import express from 'express'
 import cors from 'cors'
 import nodemailer from 'nodemailer'
 import bcrypt from 'bcryptjs'
-import { initDatabase, queryAll, queryOne, runStatement, runStatements, saveDatabase } from './db.js'
+import { initDatabase, queryAll, queryOne, runStatement, saveDatabase } from './db.js'
 import {
   isValidFullName,
   isStrongPassword,
@@ -711,58 +711,6 @@ app.post('/api/auth/logout', (req, res) => {
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
     ['current_user_id', JSON.stringify(null)]
   )
-  res.json({ ok: true })
-})
-
-app.delete('/api/auth/account', requireAuth, async (req, res) => {
-  const { password, confirmation } = req.body || {}
-  if (confirmation !== 'CONFIRMAR') {
-    return res.status(400).json({ error: 'Escribe CONFIRMAR en mayúsculas para eliminar tu cuenta.' })
-  }
-
-  const passwordValid = await bcrypt.compare(String(password || ''), String(req.authUser.password || ''))
-  if (!passwordValid) {
-    return res.status(401).json({ error: 'La contraseña ingresada es incorrecta.' })
-  }
-
-  if (req.authUser.role === 'admin') {
-    const otherActiveAdmins = queryOne(
-      'SELECT COUNT(*) AS count FROM users WHERE role = ? AND is_blocked = 0 AND id != ?',
-      ['admin', req.authUser.id]
-    )
-    if (Number(otherActiveAdmins?.count || 0) === 0) {
-      return res.status(400).json({ error: 'No puedes eliminar la cuenta del último administrador activo.' })
-    }
-  }
-
-  const userId = req.authUser.id
-  const userEmail = req.authUser.email
-  runStatements([
-    [
-      `DELETE FROM download_links
-       WHERE user_id = ?
-          OR target_id IN (SELECT id FROM files WHERE user_id = ?)
-          OR target_id IN (SELECT id FROM folders WHERE user_id = ?)`,
-      [userId, userId, userId]
-    ],
-    [
-      `DELETE FROM traceability_events
-       WHERE user_id = ?
-          OR (target_type = 'file' AND target_id IN (SELECT id FROM files WHERE user_id = ?))
-          OR (target_type = 'folder' AND target_id IN (SELECT id FROM folders WHERE user_id = ?))`,
-      [userId, userId, userId]
-    ],
-    ['DELETE FROM chat_messages WHERE sender_id = ? OR recipient_id = ?', [userId, userId]],
-    ['DELETE FROM emails WHERE LOWER(to_email) = LOWER(?)', [userEmail]],
-    ['DELETE FROM files WHERE user_id = ?', [userId]],
-    ['DELETE FROM folders WHERE user_id = ?', [userId]],
-    ['DELETE FROM users WHERE id = ?', [userId]],
-    [
-      'UPDATE settings SET value = ? WHERE key = ? AND value = ?',
-      [JSON.stringify(null), 'current_user_id', JSON.stringify(userId)]
-    ]
-  ])
-  clearSessionCookie(res)
   res.json({ ok: true })
 })
 
